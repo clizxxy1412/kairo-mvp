@@ -1,0 +1,56 @@
+import { QueryClient, useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
+import { api } from './api';
+import { today } from './dates';
+import { unpack } from './pack';
+import { consistencyOf, streakOf, weekOf } from './stats';
+import { PAGE, type Member, type Post } from './types';
+
+export const queries = new QueryClient({
+  defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } },
+});
+
+export const useCrew = () => useQuery({ queryKey: ['crew'], queryFn: api.crew, refetchInterval: 60_000 });
+export const useMember = (id: string | undefined) => useCrew().data?.find((m) => m.profile.id === id);
+export const useRelations = () => useQuery({ queryKey: ['relations'], queryFn: api.relations });
+export const useNotices = () => useQuery({ queryKey: ['notices'], queryFn: api.notices, refetchInterval: 60_000 });
+export const usePostsBy = (id: string, on = true) => useQuery({ queryKey: ['posts', 'by', id], queryFn: () => api.postsBy(id), enabled: on });
+
+export const useFeed = () =>
+  useInfiniteQuery({
+    queryKey: ['posts', 'feed'],
+    queryFn: ({ pageParam }) => api.feed(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => (page.length === PAGE ? page[page.length - 1].created_at : undefined),
+  });
+
+/** Downloads and opens a clip once; it stays in memory while it is near the screen. */
+export const useClip = (post: Post, near: boolean) =>
+  useQuery({
+    queryKey: ['clip', post.media_path],
+    enabled: near && post.kind === 'timelapse' && !!post.mediaUrl,
+    staleTime: Infinity,
+    gcTime: 60_000,
+    queryFn: async () => {
+      const r = await fetch(post.mediaUrl);
+      if (!r.ok) throw new Error('This clip did not load');
+      return unpack(await r.arrayBuffer());
+    },
+  });
+
+/** Changes one post everywhere it is cached: feed, profile grids and its own page. */
+export function patchPost(id: string, change: (p: Post) => Post | null) {
+  const list = (posts: Post[]) => posts.flatMap((p) => (p.id === id ? (change(p) ?? []) : p));
+  queries.setQueriesData<Post[] | InfiniteData<Post[]> | Post | null>({ queryKey: ['posts'] }, (old) => {
+    if (!old) return old;
+    if (Array.isArray(old)) return list(old);
+    if ('pages' in old) return { ...old, pages: old.pages.map(list) };
+    return old.id === id ? change(old) : old;
+  });
+}
+
+export const refresh = (...keys: string[]) => keys.forEach((k) => queries.invalidateQueries({ queryKey: [k] }));
+
+export function summary(m: Member) {
+  const day = today();
+  return { week: weekOf(m, day, day), streak: streakOf(m, day), consistency: consistencyOf(m, day) };
+}

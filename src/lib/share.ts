@@ -1,0 +1,25 @@
+import { Platform, Share } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { api } from './api';
+
+const site = () => (Platform.OS === 'web' ? window.location.origin + (process.env.EXPO_BASE_URL ?? '') : (process.env.EXPO_PUBLIC_SITE_URL ?? ''));
+
+/** Opens the share menu, or copies the link where there is none. */
+export async function shareInvite(): Promise<'shared' | 'copied'> {
+  const url = `${site()}/add/${await api.inviteCode()}`;
+  const message = 'Join my crew on Kairo. We keep each other showing up to the gym.';
+  if (Platform.OS !== 'web') {
+    await Share.share({ message: `${message} ${url}` });
+    return 'shared';
+  }
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ text: message, url });
+      return 'shared';
+    } catch (e) {
+      if ((e as Error).name === 'AbortError') return 'shared';
+    }
+  }
+  await Clipboard.setStringAsync(url);
+  return 'copied';
+}

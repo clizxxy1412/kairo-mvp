@@ -1,0 +1,109 @@
+import type { Day } from './dates';
+import type { Split } from './stats';
+
+export type Profile = { id: string; username: string; name: string; bio: string; avatar_path: string | null };
+
+export type Member = {
+  profile: Profile;
+  splits: Split[];
+  trained: Day[];
+  live: { workout: string; started_at: string } | null;
+  nudged: boolean;
+};
+
+export type Post = {
+  id: string;
+  user_id: string;
+  kind: 'timelapse' | 'photo';
+  media_path: string;
+  cover_path: string;
+  workout: string;
+  caption: string;
+  duration_s: number;
+  visibility: 'friends' | 'private';
+  local_date: Day;
+  created_at: string;
+  username: string;
+  name: string;
+  avatar_path: string | null;
+  prop_count: number;
+  comment_count: number;
+  propped: boolean;
+  /** Short-lived links to the files above. */
+  mediaUrl: string;
+  coverUrl: string;
+};
+
+export type Draft = {
+  kind: Post['kind'];
+  media: Uint8Array;
+  cover: Uint8Array;
+  workout: string;
+  caption: string;
+  duration_s: number;
+  visibility: Post['visibility'];
+  local_date: Day;
+};
+
+export type Comment = { id: string; post_id: string; user_id: string; body: string; created_at: string; author: Profile };
+
+export type Notice = {
+  id: number;
+  type: 'request' | 'accepted' | 'prop' | 'comment' | 'nudge';
+  post_id: string | null;
+  read: boolean;
+  created_at: string;
+  actor: Profile;
+};
+
+export type Relation = 'none' | 'requested' | 'incoming' | 'friends';
+export type ReportTarget = { post_id: string } | { comment_id: string } | { user_id: string };
+
+export type Api = {
+  demo: boolean;
+  /** Calls back with the user id now and on every sign in or out. */
+  onSession(cb: (userId: string | null) => void): () => void;
+  signUp(email: string, password: string): Promise<void>;
+  signIn(email: string, password: string): Promise<void>;
+  signOut(): Promise<void>;
+  changePassword(password: string): Promise<void>;
+  deleteAccount(): Promise<void>;
+
+  me(): Promise<{ profile: Profile | null; hasSplit: boolean }>;
+  createProfile(p: { username: string; name: string }): Promise<void>;
+  updateProfile(p: { username: string; name: string; bio: string }): Promise<void>;
+  setAvatar(jpeg: Uint8Array): Promise<void>;
+  avatarUrl(path: string | null): string | null;
+  /** Resolves to the day the split starts to count. */
+  saveSplit(days: (string | null)[]): Promise<Day>;
+
+  crew(): Promise<Member[]>;
+  feed(before?: string): Promise<Post[]>;
+  postsBy(userId: string): Promise<Post[]>;
+  post(id: string): Promise<Post | null>;
+  createPost(d: Draft): Promise<void>;
+  updatePost(id: string, change: { caption?: string; visibility?: Post['visibility'] }): Promise<void>;
+  deletePost(p: Post): Promise<void>;
+  setProp(postId: string, on: boolean): Promise<void>;
+  comments(postId: string): Promise<Comment[]>;
+  addComment(postId: string, body: string): Promise<void>;
+  deleteComment(id: string): Promise<void>;
+  setLive(workout: string | null): Promise<void>;
+
+  search(q: string): Promise<Profile[]>;
+  person(id: string): Promise<Profile | null>;
+  relations(): Promise<Record<string, Relation>>;
+  addFriend(id: string): Promise<Relation>;
+  removeFriend(id: string): Promise<void>;
+  inviteCode(): Promise<string>;
+  acceptInvite(code: string): Promise<string>;
+  nudge(id: string): Promise<void>;
+  notices(): Promise<Notice[]>;
+  markNoticesRead(): Promise<void>;
+  block(id: string): Promise<void>;
+  unblock(id: string): Promise<void>;
+  blocked(): Promise<Profile[]>;
+  report(target: ReportTarget, reason: string): Promise<void>;
+};
+
+export const PAGE = 10;

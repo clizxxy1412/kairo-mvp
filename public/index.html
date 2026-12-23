@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <title>Kairo</title>
+    <meta name="description" content="Film your workouts. Keep your word to your crew." />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Kairo" />
+    <link rel="manifest" href="%WEB_BASE%/manifest.json" />
+    <link rel="apple-touch-icon" href="%WEB_BASE%/icon-180.png" />
+    <style>
+      html, body { height: 100%; background: #000; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+      body { overflow: hidden; }
+      #root { display: flex; height: 100%; flex: 1; }
+      [role="button"], [role="link"], [role="tab"] { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+      :focus-visible { outline: 2px solid #F4F3EF; outline-offset: 2px; }
+      input:focus-visible { outline: none; }
+    </style>
+  </head>
+  <body>
+    <noscript>Kairo needs JavaScript to run.</noscript>
+    <div id="root"></div>
+  </body>
+</html>

@@ -1,0 +1,254 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createClient } from '@supabase/supabase-js';
+import { today } from './dates';
+import { PAGE, type Api, type Comment, type Member, type Notice, type Post, type Profile, type Relation } from './types';
+import { uuid } from './uuid';
+
+const PROFILE = 'id, username, name, bio, avatar_path';
+const LINK_SECONDS = 3600;
+
+type Failure = { message: string; code?: string };
+
+/** Turns the errors people can actually run into into sentences they can act on. */
+function explain(e: Failure): Error {
+  const m = e.message ?? '';
+  if (/profiles_username_key/.test(m)) return new Error('That username is taken. Try another one.');
+  if (/Invalid login credentials/i.test(m)) return new Error('Wrong email or password.');
+  if (/already registered/i.test(m)) return new Error('That email already has an account. Sign in instead.');
+  if (/Failed to fetch|Load failed|NetworkError|Network request failed/i.test(m))
+    return new Error('No connection. Check your internet and try again.');
+  return new Error(m || 'Something went wrong. Try again.');
+}
+
+function ok<R extends { data: unknown; error: Failure | null }>(r: R): Extract<R, { error: null }>['data'] {
+  if (r.error) throw explain(r.error);
+  return r.data;
+}
+
+export function supabaseApi(url: string, key: string): Api {
+  const db = createClient(url, key, {
+    auth: { storage: AsyncStorage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+  const media = db.storage.from('media');
+  const avatars = db.storage.from('avatars');
+
+  let uid: string | null = null;
+  const my = () => {
+    if (!uid) throw new Error('Sign in first.');
+    return uid;
+  };
+
+  // Reuse links until shortly before they expire so clips stay cached.
+  const links = new Map<string, { url: string; until: number }>();
+  async function sign(paths: string[]) {
+    const need = [...new Set(paths)].filter((p) => (links.get(p)?.until ?? 0) < Date.now());
+    if (need.length) {
+      const signed = ok(await media.createSignedUrls(need, LINK_SECONDS)) ?? [];
+      for (const s of signed)
+        if (s.path && s.signedUrl) links.set(s.path, { url: s.signedUrl, until: Date.now() + (LINK_SECONDS - 600) * 1000 });
+    }
+  }
+  async function withLinks(rows: Omit<Post, 'mediaUrl' | 'coverUrl'>[]): Promise<Post[]> {
+    await sign(rows.flatMap((r) => [r.media_path, r.cover_path]));
+    return rows.map((r) => ({
+      ...r,
+      mediaUrl: links.get(r.media_path)?.url ?? '',
+      coverUrl: links.get(r.cover_path)?.url ?? '',
+    }));
+  }
+  const cards = () => db.from('post_cards').select('*').order('created_at', { ascending: false });
+
+  // A Blob on web, raw bytes in the app: what each platform's fetch handles well.
+  const file = (bytes: Uint8Array, type: string) =>
+    typeof document === 'undefined' ? (bytes.slice().buffer as ArrayBuffer) : new Blob([bytes as BlobPart], { type });
+
+  async function emptyFolder(bucket: typeof media) {
+    for (;;) {
+      const found = ok(await bucket.list(my(), { limit: 100 })) ?? [];
+      if (!found.length) return;
+      const gone = ok(await bucket.remove(found.map((f) => `${my()}/${f.name}`))) ?? [];
+      if (!gone.length) return;
+    }
+  }
+
+  return {
+    demo: false,
+
+    onSession(cb) {
+      const { data } = db.auth.onAuthStateChange((_event, session) => {
+        uid = session?.user.id ?? null;
+        cb(uid);
+      });
+      return () => data.subscription.unsubscribe();
+    },
+    async signUp(email, password) {
+      const d = ok(await db.auth.signUp({ email, password }));
+      if (!d.session) throw new Error('Check your email for a confirmation link, then sign in.');
+    },
+    async signIn(email, password) {
+      ok(await db.auth.signInWithPassword({ email, password }));
+    },
+    async signOut() {
+      await db.auth.signOut({ scope: 'local' });
+    },
+    async changePassword(password) {
+      ok(await db.auth.updateUser({ password }));
+    },
+    async deleteAccount() {
+      await emptyFolder(media);
+      await emptyFolder(avatars);
+      ok(await db.rpc('delete_account'));
+      await db.auth.signOut({ scope: 'local' });
+    },
+
+    async me() {
+      const [profile, splits] = await Promise.all([
+        db.from('profiles').select(PROFILE).eq('id', my()).maybeSingle(),
+        db.from('splits').select('effective_from').eq('user_id', my()).limit(1),
+      ]);
+      return { profile: ok(profile) as Profile | null, hasSplit: (ok(splits) ?? []).length > 0 };
+    },
+    async createProfile(p) {
+      ok(await db.from('profiles').insert({ id: my(), ...p }));
+    },
+    async updateProfile(p) {
+      ok(await db.from('profiles').update(p).eq('id', my()));
+    },
+    async setAvatar(jpeg) {
+      const old = ok(await db.from('profiles').select('avatar_path').eq('id', my()).single())?.avatar_path;
+      const path = `${my()}/${uuid()}.jpg`;
+      ok(await avatars.upload(path, file(jpeg, 'image/jpeg'), { contentType: 'image/jpeg', cacheControl: '31536000' }));
+      ok(await db.from('profiles').update({ avatar_path: path }).eq('id', my()));
+      if (old) await avatars.remove([old]);
+    },
+    avatarUrl: (path) => (path ? avatars.getPublicUrl(path).data.publicUrl : null),
+    async saveSplit(days) {
+      return ok(await db.rpc('save_split', { new_days: days, today: today() }));
+    },
+
+    async crew() {
+      return (ok(await db.rpc('crew')) ?? []) as Member[];
+    },
+    async feed(before) {
+      let q = cards().eq('visibility', 'friends').limit(PAGE);
+      if (before) q = q.lt('created_at', before);
+      return withLinks(ok(await q) ?? []);
+    },
+    async postsBy(userId) {
+      return withLinks(ok(await cards().eq('user_id', userId).limit(120)) ?? []);
+    },
+    async post(id) {
+      return (await withLinks(ok(await cards().eq('id', id)) ?? []))[0] ?? null;
+    },
+    async createPost({ media: bytes, cover, ...row }) {
+      const id = uuid();
+      const cover_path = `${my()}/${id}.jpg`;
+      const photo = row.kind === 'photo';
+      const media_path = photo ? cover_path : `${my()}/${id}.ktl`;
+      const up = (path: string, b: Uint8Array, type: string) =>
+        media.upload(path, file(b, type), { contentType: type, cacheControl: '31536000' });
+      if (!photo) ok(await up(media_path, bytes, 'application/octet-stream'));
+      ok(await up(cover_path, photo ? bytes : cover, 'image/jpeg'));
+      const saved = await db.from('posts').insert({ id, user_id: my(), media_path, cover_path, ...row });
+      if (saved.error) await media.remove([...new Set([media_path, cover_path])]);
+      ok(saved);
+    },
+    async updatePost(id, change) {
+      ok(await db.from('posts').update(change).eq('id', id));
+    },
+    async deletePost(p) {
+      await media.remove([...new Set([p.media_path, p.cover_path])]);
+      ok(await db.from('posts').delete().eq('id', p.id));
+    },
+    async setProp(post_id, on) {
+      const r = on
+        ? await db.from('props').insert({ post_id, user_id: my() })
+        : await db.from('props').delete().eq('post_id', post_id).eq('user_id', my());
+      if (r.error?.code !== '23505') ok(r);
+    },
+    async comments(postId) {
+      const rows = ok(
+        await db
+          .from('comments')
+          .select(`id, post_id, user_id, body, created_at, author:profiles(${PROFILE})`)
+          .eq('post_id', postId)
+          .order('created_at'),
+      );
+      return (rows ?? []) as unknown as Comment[];
+    },
+    async addComment(post_id, body) {
+      ok(await db.from('comments').insert({ post_id, user_id: my(), body }));
+    },
+    async deleteComment(id) {
+      ok(await db.from('comments').delete().eq('id', id));
+    },
+    async setLive(workout) {
+      ok(await db.from('live_sessions').delete().eq('user_id', my()));
+      if (workout) ok(await db.from('live_sessions').insert({ user_id: my(), workout }));
+    },
+
+    async search(q) {
+      const term = q.toLowerCase().replace(/[^a-z0-9_ ]/g, '').trim();
+      if (term.length < 2) return [];
+      const like = `%${term.replace(/_/g, '\\_')}%`;
+      return (ok(
+        await db.from('profiles').select(PROFILE).or(`username.ilike."${like.replace(/\\/g, '\\\\')}",name.ilike."${like.replace(/\\/g, '\\\\')}"`).neq('id', my()).limit(20),
+      ) ?? []) as Profile[];
+    },
+    async person(id) {
+      return ok(await db.from('profiles').select(PROFILE).eq('id', id).maybeSingle()) as Profile | null;
+    },
+    async relations() {
+      const rows = ok(await db.from('friendships').select('user_a, user_b, requested_by, accepted')) ?? [];
+      return Object.fromEntries(
+        rows.map((f): [string, Relation] => [
+          f.user_a === uid ? f.user_b : f.user_a,
+          f.accepted ? 'friends' : f.requested_by === uid ? 'requested' : 'incoming',
+        ]),
+      );
+    },
+    async addFriend(target) {
+      return ok(await db.rpc('add_friend', { target }));
+    },
+    async removeFriend(id) {
+      const [user_a, user_b] = [my(), id].sort();
+      ok(await db.from('friendships').delete().match({ user_a, user_b }));
+    },
+    async inviteCode() {
+      return ok(await db.from('invites').select('code').eq('user_id', my()).single())!.code;
+    },
+    async acceptInvite(invite_code) {
+      return ok(await db.rpc('accept_invite', { invite_code }));
+    },
+    async nudge(to_user) {
+      const r = await db.from('nudges').insert({ from_user: my(), to_user });
+      if (r.error?.code !== '23505') ok(r);
+    },
+    async notices() {
+      const rows = ok(
+        await db
+          .from('notifications')
+          .select(`id, type, post_id, read, created_at, actor:profiles!notifications_actor_id_fkey(${PROFILE})`)
+          .order('created_at', { ascending: false })
+          .limit(60),
+      );
+      return ((rows ?? []) as unknown as Notice[]).filter((n) => n.actor);
+    },
+    async markNoticesRead() {
+      ok(await db.from('notifications').update({ read: true }).eq('read', false));
+    },
+    async block(blocked) {
+      ok(await db.from('blocks').insert({ blocker: my(), blocked }));
+    },
+    async unblock(id) {
+      ok(await db.from('blocks').delete().eq('blocker', my()).eq('blocked', id));
+    },
+    async blocked() {
+      const rows = ok(await db.from('blocks').select(`who:profiles!blocks_blocked_fkey(${PROFILE})`)) ?? [];
+      return rows.map((b) => b.who as unknown as Profile);
+    },
+    async report(target, reason) {
+      ok(await db.from('reports').insert({ reporter: my(), ...target, reason }));
+    },
+  };
+}
