@@ -45,19 +45,53 @@ export type Draft = {
   local_date: Day;
 };
 
-export type Comment = { id: string; post_id: string; user_id: string; body: string; created_at: string; author: Profile };
+export type Comment = {
+  id: string;
+  post_id: string;
+  user_id: string;
+  body: string;
+  created_at: string;
+  /** The comment this one answers. Threads are one level deep. */
+  parent_id: string | null;
+  pinned: boolean;
+  author: Profile;
+};
+
+export type Chat = {
+  id: string;
+  name: string;
+  created_by: string | null;
+  members: Profile[];
+  last: { user_id: string; body: string; shared: boolean; created_at: string } | null;
+  unread: number;
+};
+
+export type Message = {
+  id: string;
+  chat_id: string;
+  user_id: string;
+  body: string;
+  /** A workout was attached. It is null when it was deleted or you cannot see it. */
+  shared: boolean;
+  post: Post | null;
+  created_at: string;
+  author: Profile;
+};
 
 export type Notice = {
   id: number;
-  type: 'request' | 'accepted' | 'prop' | 'comment' | 'nudge';
+  type: 'request' | 'accepted' | 'prop' | 'comment' | 'reply' | 'nudge';
   post_id: string | null;
+  /** The start of the comment, and a picture of the workout, when there is one. */
+  preview: string | null;
+  coverUrl: string | null;
   read: boolean;
   created_at: string;
   actor: Profile;
 };
 
 export type Relation = 'none' | 'requested' | 'incoming' | 'friends';
-export type ReportTarget = { post_id: string } | { comment_id: string } | { user_id: string };
+export type ReportTarget = { post_id: string } | { comment_id: string } | { user_id: string } | { message_id: string };
 
 export type Api = {
   demo: boolean;
@@ -69,6 +103,9 @@ export type Api = {
   changePassword(password: string): Promise<void>;
   deleteAccount(): Promise<void>;
 
+  /** Whether the database has replies, pins and chats yet. */
+  updated(): Promise<boolean>;
+
   me(): Promise<{ profile: Profile | null; hasSplit: boolean }>;
   createProfile(p: { username: string; name: string }): Promise<void>;
   updateProfile(p: { username: string; name: string; bio: string }): Promise<void>;
@@ -79,6 +116,8 @@ export type Api = {
 
   crew(): Promise<Member[]>;
   feed(before?: string): Promise<Post[]>;
+  /** Friends' workouts from one day. */
+  postsOn(day: Day): Promise<Post[]>;
   postsBy(userId: string): Promise<Post[]>;
   post(id: string): Promise<Post | null>;
   createPost(d: Draft): Promise<void>;
@@ -86,9 +125,20 @@ export type Api = {
   deletePost(p: Post): Promise<void>;
   setProp(postId: string, on: boolean): Promise<void>;
   comments(postId: string): Promise<Comment[]>;
-  addComment(postId: string, body: string): Promise<void>;
+  addComment(postId: string, body: string, answers?: string): Promise<void>;
+  pinComment(id: string, on: boolean): Promise<void>;
   deleteComment(id: string): Promise<void>;
   setLive(workout: string | null): Promise<void>;
+
+  chats(): Promise<Chat[]>;
+  createChat(name: string, people: string[]): Promise<string>;
+  addToChat(chatId: string, people: string[]): Promise<void>;
+  removeFromChat(chatId: string, userId: string): Promise<void>;
+  /** The latest messages, newest first. */
+  messages(chatId: string, limit: number): Promise<Message[]>;
+  sendMessage(chatId: string, body: string, postId?: string): Promise<void>;
+  deleteMessage(id: string): Promise<void>;
+  readChat(chatId: string): Promise<void>;
 
   search(q: string): Promise<Profile[]>;
   person(id: string): Promise<Profile | null>;

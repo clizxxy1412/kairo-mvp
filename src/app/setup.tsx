@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { refresh } from '@/lib/data';
 import { cleanUsername } from '@/lib/username';
 import { useSession } from '@/lib/session';
-import { TEMPLATES } from '@/lib/workouts';
+import { cleanDays, TEMPLATES } from '@/lib/workouts';
 import { Button, Field, T, toast } from '@/ui/kit';
 import { SplitEditor, type Days } from '@/ui/SplitEditor';
 
@@ -16,6 +16,7 @@ export default function Setup() {
   const [username, setUsername] = useState('');
   const [days, setDays] = useState<Days>(TEMPLATES[1].days);
   const [busy, setBusy] = useState(false);
+  const training = cleanDays(days).filter(Boolean).length;
 
   const save = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -41,9 +42,9 @@ export default function Setup() {
       ) : (
         <>
           <T kind="display" accessibilityRole="header">Set your split</T>
-          <T dim>This is what your crew holds you to. Start with a plan, then tap any day to change it. Pick what you will really do.</T>
+          <T dim>This is what your crew holds you to. Type your own workouts or start from a plan. Pick what you will really do.</T>
           <SplitEditor days={days} onChange={setDays} />
-          <Button title={`Commit to ${days.filter(Boolean).length} days a week`} busy={busy} disabled={!days.some(Boolean)} onPress={() => save(() => api.saveSplit(days))} />
+          <Button title={`Commit to ${training} ${training === 1 ? 'day' : 'days'} a week`} busy={busy} disabled={!training} onPress={() => save(() => api.saveSplit(cleanDays(days)))} />
         </>
       )}
     </ScrollView>

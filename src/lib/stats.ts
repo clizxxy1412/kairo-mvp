@@ -73,3 +73,25 @@ export function consistencyOf(r: Record_, today: Day, weeks = 4): number | null 
   }
   return due ? Math.min(100, Math.round((done / due) * 100)) : null;
 }
+
+export type Placed<M> = { m: M; week: Week; streak: number; place: number | null };
+
+/**
+ * The crew in order for one week, by share of each person's own split, so three
+ * days out of three beats four out of six. Equal shares share a place. People
+ * with nothing planned that week, or nothing done yet, have no place.
+ */
+export function rank<M extends Record_>(crew: M[], anyDay: Day, today: Day): Placed<M>[] {
+  const rows = crew
+    .map((m) => ({ m, week: weekOf(m, anyDay, today), streak: streakOf(m, today) }))
+    .sort((a, b) => b.week.percent - a.week.percent || b.streak - a.streak);
+  return rows.map((r) => ({
+    ...r,
+    place: r.week.percent ? rows.findIndex((x) => x.week.percent === r.week.percent) + 1 : null,
+  }));
+}
+
+/** Workouts done out of workouts planned, for everyone together. Extra days do not cover for someone else. */
+export function crewTotal(weeks: Week[]): { done: number; target: number } {
+  return weeks.reduce((n, w) => ({ done: n.done + Math.min(w.done, w.target), target: n.target + w.target }), { done: 0, target: 0 });
+}

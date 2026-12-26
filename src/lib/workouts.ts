@@ -17,4 +17,25 @@ const COLORS: Record<string, string> = {
   Shoulders: plate.green, Core: plate.green, Cardio: plate.green,
   'Full body': plate.red, Arms: plate.white,
 };
-export const colorOf = (workout: string) => COLORS[workout] ?? plate.white;
+// For workouts people type themselves: the first muscle they mention decides.
+const HINTS: [RegExp, string][] = [
+  [/\b(push|chest|bench|full|total)/i, plate.red],
+  [/\b(pull|back|lats?|upper|deadlift)/i, plate.blue],
+  [/\b(legs?|lower|quads?|hams?|hamstrings?|glutes?|calves|squats?)\b/i, plate.yellow],
+  [/\b(shoulders?|delts?|core|abs|cardio|run|running|boxing|hiit|conditioning)\b/i, plate.green],
+  [/\b(arms?|bis?|biceps?|tris?|triceps?|forearms?)\b/i, plate.white],
+];
+export function colorOf(workout: string): string {
+  const known = COLORS[workout];
+  if (known) return known;
+  const found = HINTS.map(([words, tint]) => ({ at: workout.search(words), tint })).filter((h) => h.at >= 0);
+  return found.sort((a, b) => a.at - b.at)[0]?.tint ?? plate.white;
+}
+
+/** Tidies a split someone typed: no stray spaces, and an empty day is a rest day. */
+export const cleanDays = (days: (string | null)[]) =>
+  days.map((d) => {
+    const typed = d?.trim().replace(/\s+/g, ' ');
+    if (!typed || /^(rest|rest day|off)$/i.test(typed)) return null;
+    return WORKOUTS.find((w) => w.toLowerCase() === typed.toLowerCase()) ?? typed;
+  });

@@ -41,6 +41,9 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Clips** (`src/lib/pack.ts`): a timelapse is 60 to 120 JPEG frames in one file, whatever the length of the workout. A clip is about 2 to 5 MB.
 - **Week and streak** (`src/lib/stats.ts`): any training day counts toward the week, so a missed day can be made up. A streak only ends when a week falls short of its target. Split changes start the next day.
 - **Privacy** (`supabase/schema.sql`): the database itself decides who sees what. Posts and their files are readable by the owner and accepted friends only. A private workout still counts as a day trained.
+- **Ranking** (`src/lib/stats.ts`): the crew is ordered by the share of their own split each person has done this week.
+- **Group chats**: anyone in a chat can add their own friends. Sharing a workout never widens who can open it.
+- **New database features** stay hidden in the app until `schema_version()` in the database says they are there, so the site can go live first.
 - **Reports** arrive in the `reports` table in Supabase.
 - Files ending in `.web.ts(x)` are the browser version of the file next to them.
 
@@ -48,4 +51,4 @@ This repository is public. The Supabase address and publishable key in it are me
 
 - The iPhone app builds but has not been run on a phone. The camera (`src/ui/Capture.tsx`) and playback (`src/ui/Flipbook.tsx`) need testing there first.
 - Push notifications, password reset by email, and saving a clip as a video inside the native app.
-- For the App Store: a privacy policy and support page, a filter for offensive text, and an app icon review.
+- For the App Store: a support page with a contact address, a filter for offensive text, and an app icon review.

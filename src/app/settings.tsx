@@ -33,6 +33,8 @@ export default function Settings() {
         <Row icon="calendar" title="Your split" onPress={() => router.push('/split')} />
         <Row icon="block" title="Blocked people" onPress={() => open('blocked')} />
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
+        <Row icon="document" title="Privacy policy" onPress={() => router.push('/legal/privacy')} />
+        <Row icon="document" title="Terms" onPress={() => router.push('/legal/terms')} />
         <Row icon="back" title="Sign out" onPress={api.signOut} />
         <Row icon="trash" danger title="Delete account" onPress={() => open('delete')} />
       </ScrollView>
@@ -51,7 +53,7 @@ export default function Settings() {
       </Sheet>
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title="Delete your account?">
         <View style={{ padding: 16, gap: 14 }}>
-          <T dim>Your profile, videos, comments and streak are erased for good. There is no way to get them back.</T>
+          <T dim>Your profile, videos, comments, messages and streak are erased for good. There is no way to get them back.</T>
           <Field label={`Type ${me.username} to confirm`} value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} />
           <Button kind="danger" title="Delete account" busy={busy} disabled={text !== me.username} onPress={() => act(api.deleteAccount, 'Account deleted.')} />
         </View>

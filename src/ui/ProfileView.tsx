@@ -1,18 +1,19 @@
-import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { summary, useMember, usePostsBy } from '@/lib/data';
-import { addDays, clock, DAY_NAMES, today } from '@/lib/dates';
+import { addDays, DAY_NAMES, today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
-import { weekOf } from '@/lib/stats';
+import { weekOf, type Week } from '@/lib/stats';
 import type { Member, Profile } from '@/lib/types';
 import { colorOf } from '@/lib/workouts';
 import { Barbell, DayPlate } from './Barbell';
-import { Avatar, Failed, Icon, Loading, T } from './kit';
-import { color } from './theme';
+import { Avatar, Failed, Loading, T } from './kit';
+import { PostThumb } from './PostThumb';
+import { card, color } from './theme';
 
 const HISTORY = 12;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** A person's page. Without a member (not friends) only the name part shows. */
 export function ProfileView({ person, actions }: { person: Profile; actions: ReactNode }) {
@@ -42,10 +43,10 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
             </View>
             <Days member={member} />
           </View>
-          <View style={{ flexDirection: 'row', paddingHorizontal: 16 }}>
-            <Stat value={String(stats.streak)} label="workouts in a row" />
-            <Stat value={stats.consistency === null ? 'New' : `${stats.consistency}%`} label="kept in 4 weeks" />
-            <Stat value={String(member.trained.length)} label="days trained" />
+          <View style={[card, { flexDirection: 'row', marginHorizontal: 16, paddingVertical: 12 }]}>
+            <Stat value={String(stats.streak)} label="Streak" />
+            <Stat value={stats.consistency === null ? 'New' : `${stats.consistency}%`} label="Last 4 weeks" line />
+            <Stat value={String(member.trained.length)} label="Total days" line />
           </View>
           <History member={member} />
         </>
@@ -54,14 +55,7 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
       {!member ? null : posts.isPending ? <Loading /> : posts.error && !posts.data ? <Failed error={posts.error} retry={posts.refetch} /> : (
         <View style={s.grid}>
           {posts.data!.map((p) => (
-            <Pressable key={p.id} accessibilityRole="link" accessibilityLabel={`${p.workout}, ${p.local_date}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id } })} style={s.cell}>
-              <Image source={{ uri: p.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              <View style={s.cellInfo}>
-                <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: colorOf(p.workout) }} />
-                <T kind="small">{p.kind === 'photo' ? p.workout : clock(p.duration_s)}</T>
-                {p.visibility === 'private' && <Icon name="lock" size={13} />}
-              </View>
-            </Pressable>
+            <PostThumb key={p.id} post={p} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id } })} />
           ))}
           {!posts.data!.length && <T dim style={{ padding: 16 }}>{mine ? 'Workouts you film show up here.' : 'No workouts to show yet.'}</T>}
         </View>
@@ -70,9 +64,9 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
   );
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+function Stat({ value, label, line }: { value: string; label: string; line?: boolean }) {
   return (
-    <View style={{ flex: 1 }}>
+    <View style={[{ flex: 1, alignItems: 'center' }, line && { borderLeftWidth: 1, borderLeftColor: color.line }]}>
       <T kind="title">{value}</T>
       <T kind="small" dim>{label}</T>
     </View>
@@ -98,6 +92,8 @@ function Days({ member }: { member: Member }) {
   );
 }
 
+const monthOf = (w: Week) => MONTHS[Number(w.days[6].day.slice(5, 7)) - 1];
+
 /** One column per week, Monday at the top. */
 function History({ member }: { member: Member }) {
   const day = today();
@@ -114,12 +110,16 @@ function History({ member }: { member: Member }) {
           </View>
         ))}
       </View>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        {weeks.map((w, i) => {
+          const month = monthOf(w);
+          return <View key={month + i} style={{ flex: 1 }}>{month !== (i ? monthOf(weeks[i - 1]) : '') && <T kind="small" dim numberOfLines={1} style={{ width: 40, fontSize: 12 }}>{month}</T>}</View>;
+        })}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
-  cell: { width: '33%', aspectRatio: 3 / 4, backgroundColor: color.rubber, overflow: 'hidden' },
-  cellInfo: { position: 'absolute', left: 6, bottom: 5, flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: '#00000099', borderRadius: 3, paddingHorizontal: 5 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -1 },
 });

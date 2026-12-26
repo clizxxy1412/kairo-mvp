@@ -13,6 +13,10 @@ export const useCrew = () => useQuery({ queryKey: ['crew'], queryFn: api.crew, r
 export const useMember = (id: string | undefined) => useCrew().data?.find((m) => m.profile.id === id);
 export const useRelations = () => useQuery({ queryKey: ['relations'], queryFn: api.relations });
 export const useNotices = () => useQuery({ queryKey: ['notices'], queryFn: api.notices, refetchInterval: 60_000 });
+/** False until the database has been updated for replies, pins and chats. */
+export const useUpdated = () => useQuery({ queryKey: ['updated'], queryFn: api.updated, staleTime: 300_000 }).data ?? false;
+export const useChats = () => useQuery({ queryKey: ['chats'], queryFn: api.chats, refetchInterval: 30_000 });
+export const usePostsToday = () => useQuery({ queryKey: ['posts', 'today', today()], queryFn: () => api.postsOn(today()) });
 export const usePostsBy = (id: string, on = true) => useQuery({ queryKey: ['posts', 'by', id], queryFn: () => api.postsBy(id), enabled: on });
 
 export const useFeed = () =>
@@ -46,6 +50,19 @@ export function patchPost(id: string, change: (p: Post) => Post | null) {
     if ('pages' in old) return { ...old, pages: old.pages.map(list) };
     return old.id === id ? change(old) : old;
   });
+}
+
+/** Gives or takes back props, showing it straight away. */
+export async function setProp(post: Post, on: boolean) {
+  if (post.propped === on) return;
+  const flip = (to: boolean) => patchPost(post.id, (p) => ({ ...p, propped: to, prop_count: p.prop_count + (to ? 1 : -1) }));
+  flip(on);
+  try {
+    await api.setProp(post.id, on);
+  } catch (e) {
+    flip(!on);
+    throw e;
+  }
 }
 
 export const refresh = (...keys: string[]) => keys.forEach((k) => queries.invalidateQueries({ queryKey: [k] }));

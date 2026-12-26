@@ -1,5 +1,5 @@
 // Checks the database rules with real accounts. Needs a throwaway Supabase
-// project (or a local copy) with schema.sql applied and email confirmation off:
+// project (or a local copy) with schema.sql and the migrations applied and email confirmation off:
 //   KAIRO_TEST_URL=… KAIRO_TEST_KEY=… npx tsx --test tests/backend.test.ts
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import assert from 'node:assert/strict';
@@ -40,8 +40,8 @@ before(async () => {
 });
 
 test('signed-out visitors get nothing', async () => {
-  for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports']) refused(await anon.from(t).select('*'));
-  refused(await anon.rpc('crew'));
+  for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages']) refused(await anon.from(t).select('*'));
+  for (const f of ['crew', 'my_chats', 'schema_version']) refused(await anon.rpc(f));
 });
 
 test('usernames are unique and well formed', async () => {
@@ -112,6 +112,43 @@ test('props and comments', async () => {
   assert.equal((await cat.db.from('notifications').select('*')).data!.length, 0);
 });
 
+test('replies join one thread and tell the person who was answered', async () => {
+  const [card] = await cards(bob);
+  const say = async (u: User, body: string, parent_id?: string) =>
+    u.db.from('comments').insert({ post_id: card.id, user_id: u.id, body, parent_id }).select('id, parent_id').single();
+  const top = (await say(bob, 'how much weight?')).data!;
+  const answer = (await say(ann, 'two plates', top.id)).data!;
+  assert.equal(answer.parent_id, top.id);
+  // Answering an answer stays in the same thread, and ann hears once, not twice.
+  assert.equal((await say(bob, 'nice', answer.id)).data!.parent_id, top.id);
+  const last = async (u: User) =>
+    (await u.db.from('notifications').select('type, comment:comments(body), post:posts(cover_path)').order('id', { ascending: false })).data! as any[];
+  assert.deepEqual([(await last(bob))[0].type, (await last(bob))[0].comment.body], ['reply', 'two plates']);
+  const heard = await last(ann);
+  assert.deepEqual(heard.slice(0, 2).map((n) => [n.type, n.comment.body]), [['reply', 'nice'], ['comment', 'how much weight?']]);
+  assert.equal(heard[0].post.cover_path, card.cover_path);
+  refused(await say(cat, 'hi', top.id));
+  const other = (await post(ann)).row;
+  refused(await bob.db.from('comments').insert({ post_id: other.id, user_id: bob.id, body: 'x', parent_id: top.id }));
+  assert.ifError((await ann.db.from('posts').delete().eq('id', other.id)).error);
+});
+
+test('only the person who posted can pin, one comment at a time', async () => {
+  const [card] = await cards(bob);
+  const all = (await ann.db.from('comments').select('id, parent_id').eq('post_id', card.id).order('created_at')).data!;
+  const [first, second] = all.filter((c) => !c.parent_id);
+  refused(await bob.db.rpc('pin_comment', { comment: first.id, pin: true }));
+  refused(await bob.db.from('comments').update({ pinned: true }).eq('id', first.id));
+  refused(await bob.db.from('comments').insert({ post_id: card.id, user_id: bob.id, body: 'x', pinned: true }));
+  refused(await ann.db.rpc('pin_comment', { comment: all.find((c) => c.parent_id)!.id, pin: true }));
+  const pinned = async () => (await bob.db.from('comments').select('id').eq('pinned', true)).data!.map((c) => c.id);
+  assert.ifError((await ann.db.rpc('pin_comment', { comment: first.id, pin: true })).error);
+  assert.ifError((await ann.db.rpc('pin_comment', { comment: second.id, pin: true })).error);
+  assert.deepEqual(await pinned(), [second.id]);
+  assert.ifError((await ann.db.rpc('pin_comment', { comment: second.id, pin: false })).error);
+  assert.deepEqual(await pinned(), []);
+});
+
 test('nudges: friends only, once a day', async () => {
   assert.ifError((await ann.db.from('nudges').insert({ from_user: ann.id, to_user: bob.id })).error);
   assert.equal((await ann.db.from('nudges').insert({ from_user: ann.id, to_user: bob.id })).error?.code, '23505');
@@ -131,6 +168,57 @@ test('an invite link connects two people, and codes are private', async () => {
   assert.equal((await crew(cat)).length, 2);
 });
 
+test('group chats: members only, friends only, and shared workouts stay with friends', async () => {
+  // bob and cat are both friends with ann, but not with each other.
+  refused(await bob.db.rpc('create_chat', { chat_name: 'x', people: [cat.id] }));
+  refused(await ann.db.rpc('create_chat', { chat_name: '  ', people: [bob.id] }));
+  const chat = (await ann.db.rpc('create_chat', { chat_name: 'Crew', people: [bob.id] })).data as string;
+  const chats = async (u: User) => (await u.db.rpc('my_chats')).data as any[];
+  const read = async (u: User) => (await u.db.from('messages').select('*').eq('chat_id', chat).order('created_at')).data!;
+  const send = (u: User, extra: object) => u.db.from('messages').insert({ chat_id: chat, user_id: u.id, ...extra });
+
+  assert.equal((await chats(cat)).length, 0);
+  refused(await send(cat, { body: 'let me in' }));
+  refused(await cat.db.rpc('add_to_chat', { chat, people: [ann.id] }));
+  refused(await cat.db.from('chat_members').insert({ chat_id: chat, user_id: cat.id }));
+  refused(await ann.db.from('messages').insert({ chat_id: chat, user_id: bob.id, body: 'as bob' }));
+  refused(await send(ann, { body: '' }));
+
+  assert.ifError((await send(ann, { body: 'legs today?' })).error);
+  const [card] = await cards(ann);
+  assert.ifError((await send(ann, { shared: true, post_id: card.id })).error);
+  assert.deepEqual((await chats(bob)).map((c) => [c.name, c.unread, c.members.length, c.last.shared]), [['Crew', 2, 2, true]]);
+  assert.ifError((await bob.db.rpc('read_chat', { chat })).error);
+  assert.equal((await chats(bob))[0].unread, 0);
+
+  assert.ifError((await ann.db.rpc('add_to_chat', { chat, people: [cat.id] })).error);
+  assert.equal((await read(cat)).length, 2);
+  // Someone in the chat who is not the poster's friend sees the message but not the workout.
+  const own = await post(bob);
+  assert.ifError((await send(bob, { shared: true, post_id: own.row.id })).error);
+  assert.equal((await read(cat)).length, 3);
+  assert.equal((await cat.db.from('post_cards').select('id').eq('id', own.row.id)).data!.length, 0);
+  refused(await send(cat, { shared: true, post_id: own.row.id }));
+
+  // Only the sender can delete a message; anyone can leave; only the creator can remove others.
+  const [first] = await read(bob);
+  await bob.db.from('messages').delete().eq('id', first.id);
+  assert.equal((await read(ann)).length, 3);
+  assert.ifError((await bob.db.from('reports').insert({ reporter: bob.id, message_id: first.id, reason: 'test' })).error);
+  await bob.db.from('chat_members').delete().match({ chat_id: chat, user_id: cat.id });
+  assert.equal((await chats(cat)).length, 1);
+  assert.ifError((await ann.db.from('chat_members').delete().match({ chat_id: chat, user_id: cat.id })).error);
+  assert.equal((await chats(cat)).length, 0);
+  assert.equal((await read(cat)).length, 0);
+  assert.ifError((await bob.db.from('posts').delete().eq('id', own.row.id)).error);
+  assert.deepEqual((await read(ann)).map((m) => [m.shared, m.post_id !== null]), [[false, false], [true, true], [true, false]]);
+
+  // A chat goes away with its last member.
+  const solo = (await ann.db.rpc('create_chat', { chat_name: 'Notes', people: [] })).data as string;
+  assert.ifError((await ann.db.from('chat_members').delete().match({ chat_id: solo, user_id: ann.id })).error);
+  assert.equal((await chats(ann)).length, 1);
+});
+
 test('reporting hides the post for the reporter only', async () => {
   const [card] = await cards(cat);
   assert.ifError((await cat.db.from('reports').insert({ reporter: cat.id, post_id: card.id, reason: 'test' })).error);
@@ -145,6 +233,9 @@ test('blocking ends the friendship and hides both people', async () => {
   assert.equal((await bob.db.from('profiles').select('id').eq('id', ann.id)).data!.length, 0);
   assert.equal((await ann.db.from('profiles').select('id').eq('id', bob.id)).data!.length, 1);
   refused(await bob.db.rpc('add_friend', { target: ann.id }));
+  // They may still share a chat, but no longer see each other's messages there.
+  const seen = (await bob.db.from('messages').select('user_id')).data!;
+  assert.ok(!seen.some((m) => m.user_id === ann.id));
 });
 
 test('deleting an account removes the person and everything they made', async () => {

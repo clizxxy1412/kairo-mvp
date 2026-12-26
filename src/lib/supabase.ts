@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { today } from './dates';
-import { PAGE, type Api, type Comment, type Member, type Notice, type Post, type Profile, type Relation } from './types';
+import { PAGE, type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -58,6 +58,15 @@ export function supabaseApi(url: string, key: string): Api {
   }
   const cards = () => db.from('post_cards').select('*').order('created_at', { ascending: false });
 
+  // The site can go live before the database is updated, so newer features ask first.
+  let isUpdated = false;
+  async function updated() {
+    if (isUpdated) return true;
+    const r = await db.rpc('schema_version');
+    if (r.error && r.error.code !== 'PGRST202') throw explain(r.error);
+    return (isUpdated = (r.data ?? 0) >= 1);
+  }
+
   // A Blob on web, raw bytes in the app: what each platform's fetch handles well.
   const file = (bytes: Uint8Array, type: string) =>
     typeof document === 'undefined' ? (bytes.slice().buffer as ArrayBuffer) : new Blob([bytes as BlobPart], { type });
@@ -101,6 +110,8 @@ export function supabaseApi(url: string, key: string): Api {
       await db.auth.signOut({ scope: 'local' });
     },
 
+    updated,
+
     async me() {
       const [profile, splits] = await Promise.all([
         db.from('profiles').select(PROFILE).eq('id', my()).maybeSingle(),
@@ -133,6 +144,9 @@ export function supabaseApi(url: string, key: string): Api {
       let q = cards().eq('visibility', 'friends').limit(PAGE);
       if (before) q = q.lt('created_at', before);
       return withLinks(ok(await q) ?? []);
+    },
+    async postsOn(day) {
+      return withLinks(ok(await cards().eq('visibility', 'friends').eq('local_date', day).limit(100)) ?? []);
     },
     async postsBy(userId) {
       return withLinks(ok(await cards().eq('user_id', userId).limit(120)) ?? []);
@@ -167,17 +181,21 @@ export function supabaseApi(url: string, key: string): Api {
       if (r.error?.code !== '23505') ok(r);
     },
     async comments(postId) {
+      const extra = (await updated()) ? 'parent_id, pinned, ' : '';
       const rows = ok(
         await db
           .from('comments')
-          .select(`id, post_id, user_id, body, created_at, author:profiles(${PROFILE})`)
+          .select(`id, post_id, user_id, body, created_at, ${extra}author:profiles(${PROFILE})`)
           .eq('post_id', postId)
           .order('created_at'),
       );
-      return (rows ?? []) as unknown as Comment[];
+      return ((rows ?? []) as unknown as Comment[]).map((c) => ({ ...c, parent_id: c.parent_id ?? null, pinned: !!c.pinned }));
     },
-    async addComment(post_id, body) {
-      ok(await db.from('comments').insert({ post_id, user_id: my(), body }));
+    async addComment(post_id, body, parent_id) {
+      ok(await db.from('comments').insert({ post_id, user_id: my(), body, ...(parent_id && { parent_id }) }));
+    },
+    async pinComment(comment, pin) {
+      ok(await db.rpc('pin_comment', { comment, pin }));
     },
     async deleteComment(id) {
       ok(await db.from('comments').delete().eq('id', id));
@@ -185,6 +203,41 @@ export function supabaseApi(url: string, key: string): Api {
     async setLive(workout) {
       ok(await db.from('live_sessions').delete().eq('user_id', my()));
       if (workout) ok(await db.from('live_sessions').insert({ user_id: my(), workout }));
+    },
+
+    async chats() {
+      return (await updated()) ? ((ok(await db.rpc('my_chats')) ?? []) as Chat[]) : [];
+    },
+    async createChat(chat_name, people) {
+      return ok(await db.rpc('create_chat', { chat_name, people }));
+    },
+    async addToChat(chat, people) {
+      ok(await db.rpc('add_to_chat', { chat, people }));
+    },
+    async removeFromChat(chat_id, user_id) {
+      ok(await db.from('chat_members').delete().match({ chat_id, user_id }));
+    },
+    async messages(chatId, limit) {
+      const rows = (ok(
+        await db
+          .from('messages')
+          .select(`id, chat_id, user_id, body, shared, post_id, created_at, author:profiles(${PROFILE})`)
+          .eq('chat_id', chatId)
+          .order('created_at', { ascending: false })
+          .limit(limit),
+      ) ?? []) as unknown as (Omit<Message, 'post'> & { post_id: string | null })[];
+      const ids = [...new Set(rows.flatMap((m) => m.post_id ?? []))];
+      const posts = ids.length ? await withLinks(ok(await cards().in('id', ids)) ?? []) : [];
+      return rows.map(({ post_id, ...m }) => ({ ...m, post: posts.find((p) => p.id === post_id) ?? null }));
+    },
+    async sendMessage(chat_id, body, post_id) {
+      ok(await db.from('messages').insert({ chat_id, user_id: my(), body, shared: !!post_id, ...(post_id && { post_id }) }));
+    },
+    async deleteMessage(id) {
+      ok(await db.from('messages').delete().eq('id', id));
+    },
+    async readChat(chat) {
+      ok(await db.rpc('read_chat', { chat }));
     },
 
     async search(q) {
@@ -225,14 +278,21 @@ export function supabaseApi(url: string, key: string): Api {
       if (r.error?.code !== '23505') ok(r);
     },
     async notices() {
-      const rows = ok(
+      const extra = (await updated()) ? ', comment:comments(body)' : '';
+      const rows = (ok(
         await db
           .from('notifications')
-          .select(`id, type, post_id, read, created_at, actor:profiles!notifications_actor_id_fkey(${PROFILE})`)
+          .select(`id, type, post_id, read, created_at, actor:profiles!notifications_actor_id_fkey(${PROFILE}), post:posts(cover_path)${extra}`)
           .order('created_at', { ascending: false })
           .limit(60),
-      );
-      return ((rows ?? []) as unknown as Notice[]).filter((n) => n.actor);
+      ) ?? []) as unknown as (Omit<Notice, 'preview' | 'coverUrl'> & { post: { cover_path: string } | null; comment?: { body: string } | null })[];
+      const shown = rows.filter((n) => n.actor);
+      await sign(shown.flatMap((n) => n.post?.cover_path ?? []));
+      return shown.map(({ post, comment, ...n }) => ({
+        ...n,
+        preview: comment?.body ?? null,
+        coverUrl: (post && links.get(post.cover_path)?.url) ?? null,
+      }));
     },
     async markNoticesRead() {
       ok(await db.from('notifications').update({ read: true }).eq('read', false));

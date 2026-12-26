@@ -2,16 +2,15 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
-import { api } from '@/lib/api';
-import { patchPost, refresh, useClip } from '@/lib/data';
-import { ago, clock } from '@/lib/dates';
+import { patchPost, refresh, setProp, useClip } from '@/lib/data';
+import { ago, clock, length } from '@/lib/dates';
+import { buzz } from '@/lib/haptics';
 import type { Frame } from '@/lib/pack';
 import { useMe } from '@/lib/session';
 import type { Post } from '@/lib/types';
-import { colorOf } from '@/lib/workouts';
 import { Comments } from './Comments';
 import { Flipbook } from './Flipbook';
-import { Avatar, Icon, Shade, T, toast } from './kit';
+import { Avatar, Icon, Pop, Shade, T, toast, WorkoutPill } from './kit';
 import { openPerson } from './nav';
 import { PostMenu } from './PostMenu';
 import { ShareClip } from './ShareClip';
@@ -33,23 +32,16 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
     if (!active) setPaused(false);
   }, [active]);
 
-  const setProp = async (on: boolean) => {
-    if (post.propped === on) return;
-    const flip = (to: boolean) => patchPost(post.id, (p) => ({ ...p, propped: to, prop_count: p.prop_count + (to ? 1 : -1) }));
-    flip(on);
-    try {
-      await api.setProp(post.id, on);
-    } catch (e) {
-      flip(!on);
-      toast(e as Error);
-    }
+  const prop = (on: boolean) => {
+    if (on) buzz();
+    setProp(post, on).catch(toast);
   };
   // One tap pauses, two give props.
   const tap = () => {
     clearTimeout(pending.current);
     if (Date.now() - lastTap.current < 280) {
       lastTap.current = 0;
-      setProp(true);
+      prop(true);
       burst.setValue(0);
       Animated.sequence([
         Animated.spring(burst, { toValue: 1, stiffness: 400, damping: 18, mass: 1, useNativeDriver: false }),
@@ -77,11 +69,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
 
       <View pointerEvents="box-none" style={s.info}>
         {post.kind === 'timelapse' && <Timer ref={timer} frames={clip.data} total={post.duration_s} />}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={{ width: 13, height: 13, borderRadius: 7, backgroundColor: colorOf(post.workout) }} />
-          <T kind="heading">{post.workout}</T>
-          {post.visibility === 'private' && <Icon name="lock" size={16} tint={color.steel} />}
-        </View>
+        <WorkoutPill workout={post.workout}>{post.visibility === 'private' && <Icon name="lock" size={16} tint={color.steel} />}</WorkoutPill>
         <Pressable accessibilityRole="link" onPress={() => openPerson(post.user_id)}>
           <T kind="strong">{post.name} <T kind="small" tint="#D3D5D3">{ago(post.created_at)}</T></T>
         </Pressable>
@@ -92,7 +80,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={{ marginBottom: 6 }}>
           <Avatar person={post} size={48} ring={color.chalk} />
         </Pressable>
-        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} tint={post.propped ? plate.yellow : color.chalk} onPress={() => setProp(!post.propped)} />
+        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} tint={post.propped ? plate.yellow : color.chalk} lit={post.propped} onPress={() => prop(!post.propped)} />
         <Action icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
         {post.user_id === me.id && clip.data && canExport() && <Action icon="share" label="Save or share video" onPress={() => setSheet('share')} />}
         <Action icon="more" label="More" onPress={() => setSheet('menu')} />
@@ -114,25 +102,39 @@ export function Timer({ ref, frames, total }: { ref: Ref<{ show(i: number): void
   const [t, setT] = useState<number | null>(null);
   useImperativeHandle(ref, () => ({ show: (i) => setT(i === (frames?.length ?? 0) - 1 ? total : (frames?.[i]?.t ?? null)) }), [frames, total]);
   return (
-    <T kind="display" accessibilityLabel={`${Math.round(total / 60)} minute workout`} style={{ fontSize: 64, lineHeight: 64, fontVariant: ['tabular-nums'] }}>
-      {clock(t ?? total)}
-    </T>
+    <View accessible accessibilityLabel={`Workout time, ${length(total)} in total`}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+        <Icon name="timelapse" size={15} tint="#D3D5D3" />
+        <T kind="small" tint="#D3D5D3">Workout time, {length(total)} total</T>
+      </View>
+      <T kind="display" style={{ fontSize: 52, lineHeight: 54, fontVariant: ['tabular-nums'] }}>{clock(t ?? total)}</T>
+    </View>
   );
 }
 
-function Action({ icon, label, count, tint, onPress }: { icon: IconName; label: string; count?: number; tint?: string; onPress(): void }) {
+function Action({ icon, label, count, tint, lit, onPress }: { icon: IconName; label: string; count?: number; tint?: string; lit?: boolean; onPress(): void }) {
+  // Lighting up gets a bigger pop than a plain press, however it was triggered.
+  const scale = useRef(new Animated.Value(1)).current;
+  const was = useRef(lit);
+  useEffect(() => {
+    if (lit && !was.current) {
+      scale.setValue(0.4);
+      Animated.spring(scale, { toValue: 1, stiffness: 380, damping: 9, mass: 1, useNativeDriver: false }).start();
+    }
+    was.current = lit;
+  }, [lit]);
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={count === undefined ? label : `${label}, ${count}`} onPress={onPress} style={({ pressed }) => [s.action, pressed && { transform: [{ scale: 0.88 }] }]}>
-      <Icon name={icon} size={34} tint={tint} />
+    <Pop accessibilityRole="button" accessibilityLabel={count === undefined ? label : `${label}, ${count}`} onPress={onPress} style={s.action}>
+      <Animated.View style={{ transform: [{ scale }] }}><Icon name={icon} size={34} tint={tint} /></Animated.View>
       {!!count && <T kind="small">{count}</T>}
-    </Pressable>
+    </Pop>
   );
 }
 
 const s = StyleSheet.create({
   shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 320 },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  info: { position: 'absolute', left: 16, right: 84, bottom: 18, gap: 4 },
+  info: { position: 'absolute', left: 16, right: 84, bottom: 18, gap: 6 },
   rail: { position: 'absolute', right: 8, bottom: 18, width: 60, alignItems: 'center', gap: 12 },
   action: { width: 56, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });
