@@ -54,6 +54,8 @@ function Screens() {
         <Stack.Screen name="post/[id]" />
         <Stack.Screen name="u/[id]" />
         <Stack.Screen name="friends" />
+        <Stack.Screen name="chats" />
+        <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="split" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="edit-profile" />
@@ -65,6 +67,7 @@ function Screens() {
         <Stack.Screen name="setup" />
       </Stack.Protected>
       <Stack.Screen name="add/[code]" />
+      <Stack.Screen name="legal/[page]" />
     </Stack>
   );
 }

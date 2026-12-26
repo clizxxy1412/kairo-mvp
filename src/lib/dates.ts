@@ -30,6 +30,22 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/** The heading an item goes under in a list grouped by day. */
+export function dayGroup(iso: string, now: Day = today()): string {
+  const day = dayOf(new Date(iso));
+  if (day >= now) return 'Today';
+  if (day === addDays(now, -1)) return 'Yesterday';
+  return day > addDays(now, -7) ? DAY_NAMES[weekday(day)] : 'Earlier';
+}
+
+/** 2880 -> '48 min', 4500 -> '1 h 15 min' */
+export function length(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} sec`;
+  const m = Math.round(seconds / 60);
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+}
+
 /** 75 -> '1:15', 4000 -> '1:06:40' */
 export function clock(seconds: number): string {
   const s = Math.floor(seconds);

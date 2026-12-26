@@ -1,15 +1,16 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
-  type StyleProp, type TextInputProps, type TextProps, type ViewStyle,
+  ActivityIndicator, Animated, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
+  type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { api } from '@/lib/api';
+import { colorOf } from '@/lib/workouts';
 import { icons, type IconName } from './icons';
-import { color, font, plate } from './theme';
+import { color, font, people, plate } from './theme';
 
 /** On a computer the app sits in a phone-width column. */
 export const MAX_WIDTH = 480;
@@ -35,13 +36,35 @@ export function Icon({ name, size = 24, tint = color.chalk }: { name: IconName; 
   );
 }
 
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/** A Pressable that dips when touched and springs back past full size when let go. */
+export function Pop({ style, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
+  const scale = useRef(new Animated.Value(1)).current;
+  return (
+    <AnimatedPressable
+      {...rest}
+      onPressIn={(e) => {
+        Animated.timing(scale, { toValue: 0.92, duration: 70, useNativeDriver: false }).start();
+        onPressIn?.(e);
+      }}
+      onPressOut={(e) => {
+        // The push upward makes even the quickest tap visible.
+        Animated.spring(scale, { toValue: 1, velocity: 5, stiffness: 420, damping: 13, mass: 1, useNativeDriver: false }).start();
+        onPressOut?.(e);
+      }}
+      style={[style, { transform: [{ scale }] }]}
+    />
+  );
+}
+
 export function IconButton({ name, label, onPress, size = 26, tint, style }: {
   name: IconName; label: string; onPress(): void; size?: number; tint?: string; style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={({ pressed }) => [s.iconButton, pressed && s.pressed, style]}>
+    <Pop accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={6} style={[s.iconButton, style]}>
       <Icon name={name} size={size} tint={tint} />
-    </Pressable>
+    </Pop>
   );
 }
 
@@ -51,14 +74,14 @@ export function Button({ title, onPress, kind = 'main', busy, disabled, icon, sm
 }) {
   const ink = kind === 'main' ? color.black : kind === 'danger' ? '#FF6A6F' : color.chalk;
   return (
-    <Pressable
+    <Pop
       accessibilityRole="button"
       accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         s.button, small && s.buttonSmall, { backgroundColor: kind === 'main' ? color.chalk : color.knurl },
-        disabled && { opacity: 0.4 }, pressed && s.pressed, style,
+        disabled && { opacity: 0.4 }, style,
       ]}
     >
       {busy ? <ActivityIndicator color={ink} /> : (
@@ -67,7 +90,7 @@ export function Button({ title, onPress, kind = 'main', busy, disabled, icon, sm
           <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: small ? 17 : 20, color: ink }}>{title}</Text>
         </>
       )}
-    </Pressable>
+    </Pop>
   );
 }
 
@@ -89,16 +112,21 @@ export function Field({ label, hint, style, ...rest }: TextInputProps & { label:
   );
 }
 
-/** A bumper plate seen from the front. Used for people without a photo, and for days. */
-export function Avatar({ person, size = 44, ring }: { person: { name: string; avatar_path: string | null }; size?: number; ring?: string }) {
+const tintsOf = (username: string) => people[[...username].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % people.length];
+
+/** Someone's photo, or their initials on a colour that is always the same for them. */
+export function Avatar({ person, size = 44, ring }: { person: { name: string; username: string; avatar_path: string | null }; size?: number; ring?: string }) {
   const url = api.avatarUrl(person.avatar_path);
   const box = { width: size, height: size, borderRadius: size / 2 };
   return (
     <View style={[box, s.avatar, { borderWidth: ring ? 3 : 0, borderColor: ring }]}>
       {url ? <Image source={{ uri: url }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
-        <Text style={{ fontFamily: font.heavy, fontSize: size * 0.42, color: color.chalk }}>
-          {person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
-        </Text>
+        <>
+          <LinearGradient colors={tintsOf(person.username)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          <Text style={{ fontFamily: font.heavy, fontSize: size * 0.42, color: color.chalk }}>
+            {person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+          </Text>
+        </>
       )}
     </View>
   );
@@ -171,6 +199,15 @@ export function Failed({ error, retry }: { error: Error; retry(): void }) {
   );
 }
 
+/** What was trained, as a small see-through label that reads over any picture. */
+export const WorkoutPill = ({ workout, small, children }: { workout: string; small?: boolean; children?: ReactNode }) => (
+  <View style={[s.pill, small && s.pillSmall]}>
+    <View style={{ width: small ? 8 : 12, height: small ? 8 : 12, borderRadius: 6, backgroundColor: colorOf(workout) }} />
+    <T kind={small ? 'small' : 'heading'} numberOfLines={1} style={[{ flexShrink: 1 }, small && { fontSize: 13, lineHeight: 17 }]}>{workout}</T>
+    {children}
+  </View>
+);
+
 export const Shade = ({ style, up }: { style?: StyleProp<ViewStyle>; up?: boolean }) => (
   <LinearGradient pointerEvents="none" colors={up ? ['#000000AA', '#00000000'] : ['#00000000', '#000000CC']} style={style} />
 );
@@ -213,5 +250,10 @@ const s = StyleSheet.create({
   sheetTitle: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, minHeight: 56, paddingVertical: 8 },
   empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14, minHeight: 240 },
+  pill: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', gap: 8, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4,
+    backgroundColor: '#1616198C', borderWidth: 1, borderColor: '#FFFFFF24', ...(Platform.OS === 'web' && ({ backdropFilter: 'blur(12px)' } as object)),
+  },
+  pillSmall: { gap: 5, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 },
   toast: { position: 'absolute', alignSelf: 'center', maxWidth: 400, backgroundColor: plate.white, borderRadius: 6, paddingHorizontal: 16, paddingVertical: 10, zIndex: 100 },
 });

@@ -4,6 +4,7 @@ import { ScrollView } from 'react-native';
 import { api } from '@/lib/api';
 import { refresh, useMember } from '@/lib/data';
 import { today } from '@/lib/dates';
+import { cleanDays } from '@/lib/workouts';
 import { useMe } from '@/lib/session';
 import { Button, Header, IconButton, Loading, T, toast } from '@/ui/kit';
 import { SplitEditor, type Days } from '@/ui/SplitEditor';
@@ -19,7 +20,7 @@ export default function EditSplit() {
   const save = async () => {
     setBusy(true);
     try {
-      const from = await api.saveSplit(days!);
+      const from = await api.saveSplit(cleanDays(days!));
       refresh('crew');
       toast(from > today() ? 'Split saved. It starts tomorrow.' : 'Split saved.');
       router.back();
@@ -33,10 +34,10 @@ export default function EditSplit() {
     <>
       <Header title="Your split" left={<IconButton name="back" label="Back" onPress={goBack} />} />
       {!days ? <Loading /> : (
-        <ScrollView contentContainerStyle={{ padding: 20, gap: 20 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 20 }}>
           <T dim>Changes start tomorrow. Today's plan stays as it is.</T>
           <SplitEditor days={days} onChange={setDays} />
-          <Button title="Save split" onPress={save} busy={busy} disabled={!edited || !days.some(Boolean)} />
+          <Button title="Save split" onPress={save} busy={busy} disabled={!edited || !cleanDays(days).some(Boolean)} />
         </ScrollView>
       )}
     </>

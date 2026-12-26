@@ -1,13 +1,13 @@
 import { router, Tabs } from 'expo-router';
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { refresh, useNotices } from '@/lib/data';
+import { refresh, useChats, useNotices } from '@/lib/data';
 import { draft } from '@/lib/draft';
 import { pendingInvite } from '@/lib/session';
 import type { IconName } from '@/ui/icons';
-import { Icon, T, toast } from '@/ui/kit';
+import { Icon, Pop, T, toast } from '@/ui/kit';
 import { color, plate } from '@/ui/theme';
 
 const TABS: { name: string; path: '/' | '/crew' | '/inbox' | '/me'; label: string; icon: IconName }[] = [
@@ -45,29 +45,31 @@ export default function TabsLayout() {
 function Bar({ current }: { current: string }) {
   const { bottom } = useSafeAreaInsets();
   const unread = useNotices().data?.filter((n) => !n.read).length ?? 0;
+  const unreadChat = useChats().data?.reduce((n, c) => n + c.unread, 0) ?? 0;
+  const waiting: Record<string, number> = { inbox: unread, crew: unreadChat };
   const tab = (t: (typeof TABS)[number]) => {
     const on = current === t.name;
     return (
-      <Pressable key={t.name} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={t.name === 'inbox' && unread ? `Inbox, ${unread} new` : t.label} onPress={() => router.navigate(t.path)} style={s.tab}>
+      <Pop key={t.name} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={waiting[t.name] ? `${t.label}, ${waiting[t.name]} new` : t.label} onPress={() => router.navigate(t.path)} style={s.tab}>
         <Icon name={t.icon} size={26} tint={on ? color.chalk : color.steel} />
         <T kind="small" style={{ fontSize: 12, lineHeight: 14 }} tint={on ? color.chalk : color.steel}>{t.label}</T>
-        {t.name === 'inbox' && unread > 0 && <View style={s.badge} />}
-      </Pressable>
+        {waiting[t.name] > 0 && <View style={s.badge} />}
+      </Pop>
     );
   };
   return (
     <View accessibilityRole="tablist" style={[s.bar, { paddingBottom: bottom }]}>
       {TABS.slice(0, 2).map(tab)}
-      <Pressable accessibilityRole="button" accessibilityLabel="Film a workout" onPress={() => router.push('/record')} style={({ pressed }) => [s.tab, pressed && { transform: [{ scale: 0.92 }] }]}>
+      <Pop accessibilityRole="button" accessibilityLabel="Film a workout" onPress={() => router.push('/record')} style={s.tab}>
         <View style={s.record}><View style={s.recordRing}><View style={s.recordHub} /></View></View>
-      </Pressable>
+      </Pop>
       {TABS.slice(2).map(tab)}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  bar: { flexDirection: 'row', backgroundColor: color.black },
+  bar: { flexDirection: 'row', backgroundColor: color.black, borderTopWidth: 1, borderTopColor: color.line },
   tab: { flex: 1, height: 56, alignItems: 'center', justifyContent: 'center', gap: 2 },
   badge: { position: 'absolute', top: 8, left: '58%', width: 9, height: 9, borderRadius: 5, backgroundColor: plate.red },
   record: { width: 48, height: 48, borderRadius: 24, backgroundColor: plate.red, alignItems: 'center', justifyContent: 'center' },

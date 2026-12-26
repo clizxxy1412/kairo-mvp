@@ -1,7 +1,7 @@
 // The same API as supabase.ts, on made-up people kept in memory. Used when no
 // Supabase keys are set, to click through the app without any setup.
 import { addDays, mondayOf, today, weekday } from './dates';
-import { type Api, type Comment, type Member, type Notice, type Post, type Profile, type Relation } from './types';
+import { type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation } from './types';
 import { uuid } from './uuid';
 
 const ME = 'me';
@@ -49,14 +49,26 @@ export function demoApi(): Api {
     post('p2', people[2], 'Full body', 'press', 'Almost skipped. Deon nudged me at 6am', 48, 9, 6),
     post('p3', people[1], 'Lower', 'deadlift', 'Belt stayed in the bag today', 62, 26, 3),
   ];
-  const comments: Comment[] = [
-    { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), author: people[1] },
-    { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), author: people[0] },
+  let comments: Comment[] = [
+    { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), parent_id: null, pinned: false, author: people[1] },
+    { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), parent_id: null, pinned: true, author: people[0] },
+    { id: 'c3', post_id: 'p2', user_id: 'tyler_r', body: 'appreciate it. same time tomorrow', created_at: hoursAgo(6), parent_id: 'c2', pinned: false, author: people[2] },
   ];
   let notices: Notice[] = [
-    { id: 1, type: 'request', post_id: null, read: false, created_at: hoursAgo(1), actor: people[4] },
-    { id: 2, type: 'nudge', post_id: null, read: false, created_at: hoursAgo(5), actor: people[0] },
+    { id: 1, type: 'request', post_id: null, preview: null, coverUrl: null, read: false, created_at: hoursAgo(1), actor: people[4] },
+    { id: 2, type: 'nudge', post_id: null, preview: null, coverUrl: null, read: false, created_at: hoursAgo(5), actor: people[0] },
+    { id: 3, type: 'reply', post_id: 'p2', preview: 'good point, trying that next week', coverUrl: posts[1].coverUrl, read: true, created_at: hoursAgo(28), actor: people[2] },
+    { id: 4, type: 'accepted', post_id: null, preview: null, coverUrl: null, read: true, created_at: hoursAgo(75), actor: people[1] },
   ];
+  type Sent = Omit<Message, 'post'> & { post_id: string | null };
+  let messages: Sent[] = [
+    { id: 'm1', chat_id: 'g1', user_id: 'deon_w', body: 'who is in for legs saturday', shared: false, post_id: null, created_at: hoursAgo(4), author: people[1] },
+    { id: 'm2', chat_id: 'g1', user_id: 'marcus_lifts', body: 'already did mine', shared: true, post_id: 'p1', created_at: hoursAgo(2.9), author: people[0] },
+  ];
+  let chats: Pick<Chat, 'id' | 'name' | 'created_by'>[] = [{ id: 'g1', name: 'Morning crew', created_by: 'marcus_lifts' }];
+  const inChat: Record<string, string[]> = { g1: ['marcus_lifts', 'deon_w', 'tyler_r', ME] };
+  const readAt: Record<string, string> = {};
+  const profile = (id: string) => (id === ME ? mine : people.find((p) => p.id === id))!;
   const view = (list: Post[]) =>
     list
       .filter((p) => !blocked.has(p.user_id))
@@ -88,6 +100,8 @@ export function demoApi(): Api {
     },
     async changePassword() {},
 
+    updated: async () => true,
+
     async me() {
       return { profile: mine, hasSplit: !!me?.splits.length };
     },
@@ -112,6 +126,7 @@ export function demoApi(): Api {
 
     crew: async () => (me ? structuredClone([me, ...crew.filter((m) => relations[m.profile.id] === 'friends')]) : []),
     feed: async (before) => (before ? [] : view(posts.filter((p) => p.visibility === 'friends'))),
+    postsOn: async (day) => view(posts.filter((p) => p.visibility === 'friends' && p.local_date === day)),
     postsBy: async (id) => view(posts.filter((p) => p.user_id === id)),
     post: async (id) => view(posts.filter((p) => p.id === id))[0] ?? null,
     async createPost({ media, cover, ...row }) {
@@ -136,14 +151,63 @@ export function demoApi(): Api {
       posts = posts.map((p) => (p.id === id && p.propped !== on ? { ...p, propped: on, prop_count: p.prop_count + (on ? 1 : -1) } : p));
     },
     comments: async (id) => comments.filter((c) => c.post_id === id),
-    async addComment(post_id, body) {
-      comments.push({ id: uuid(), post_id, user_id: ME, body, created_at: new Date().toISOString(), author: need().mine });
+    async addComment(post_id, body, answers) {
+      const parent = comments.find((c) => c.id === answers);
+      comments.push({
+        id: uuid(), post_id, user_id: ME, body, created_at: new Date().toISOString(), parent_id: parent?.parent_id ?? parent?.id ?? null,
+        pinned: false, author: need().mine,
+      });
+    },
+    async pinComment(id, on) {
+      const post = comments.find((c) => c.id === id)?.post_id;
+      comments = comments.map((c) => (c.post_id === post ? { ...c, pinned: on && c.id === id } : c));
     },
     async deleteComment(id) {
-      comments.splice(comments.findIndex((c) => c.id === id), 1);
+      comments = comments.filter((c) => c.id !== id && c.parent_id !== id);
     },
     async setLive(workout) {
       need().me.live = workout ? { workout, started_at: new Date().toISOString() } : null;
+    },
+
+    chats: async () =>
+      chats
+        .map((c) => {
+          const own = messages.filter((m) => m.chat_id === c.id);
+          return {
+            ...c,
+            members: inChat[c.id].map(profile),
+            last: own[own.length - 1] ?? null,
+            unread: own.filter((m) => m.user_id !== ME && m.created_at > (readAt[c.id] ?? '')).length,
+          };
+        })
+        .sort((a, b) => (b.last?.created_at ?? '9').localeCompare(a.last?.created_at ?? '9')),
+    async createChat(name, who) {
+      const id = uuid();
+      chats.push({ id, name, created_by: ME });
+      inChat[id] = [ME, ...who];
+      return id;
+    },
+    async addToChat(id, who) {
+      inChat[id] = [...new Set([...inChat[id], ...who])];
+    },
+    async removeFromChat(id, who) {
+      inChat[id] = inChat[id].filter((x) => x !== who);
+      if (who === ME) chats = chats.filter((c) => c.id !== id);
+    },
+    messages: async (id, limit) =>
+      messages
+        .filter((m) => m.chat_id === id)
+        .reverse()
+        .slice(0, limit)
+        .map(({ post_id, ...m }) => ({ ...m, post: view(posts.filter((p) => p.id === post_id))[0] ?? null })),
+    async sendMessage(chat_id, body, post_id) {
+      messages.push({ id: uuid(), chat_id, user_id: ME, body, shared: !!post_id, post_id: post_id ?? null, created_at: new Date().toISOString(), author: need().mine });
+    },
+    async deleteMessage(id) {
+      messages = messages.filter((m) => m.id !== id);
+    },
+    async readChat(id) {
+      readAt[id] = new Date().toISOString();
     },
 
     search: async (q) => people.filter((p) => q.trim().length > 1 && (p.username + p.name.toLowerCase()).includes(q.trim().toLowerCase())),

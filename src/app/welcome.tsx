@@ -1,3 +1,4 @@
+import { Link } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,6 +53,11 @@ export default function Welcome() {
           <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" inputMode="email" />
           <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'up' ? 'new-password' : 'current-password'} onSubmitEditing={go} hint={mode === 'up' ? 'At least 8 characters' : undefined} />
           <Button title={mode === 'up' ? 'Create account' : 'Sign in'} onPress={go} busy={busy} />
+          {mode === 'up' && (
+            <T kind="small" dim style={{ textAlign: 'center' }}>
+              By creating an account you agree to the <Link href="/legal/terms" style={{ textDecorationLine: 'underline' }}>terms</Link> and <Link href="/legal/privacy" style={{ textDecorationLine: 'underline' }}>privacy policy</Link>.
+            </T>
+          )}
           <Button title={mode === 'up' ? 'I already have an account' : 'Create a new account'} kind="quiet" onPress={() => setMode(mode === 'up' ? 'in' : 'up')} />
         </View>
       )}

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, clock, mondayOf, weekday } from '../src/lib/dates.ts';
+import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/dates.ts';
 import { Lapse, pack, unpack } from '../src/lib/pack.ts';
-import { consistencyOf, planFor, streakOf, weekOf } from '../src/lib/stats.ts';
+import { consistencyOf, crewTotal, planFor, rank, streakOf, weekOf } from '../src/lib/stats.ts';
+import { threads } from '../src/lib/threads.ts';
+import type { Comment } from '../src/lib/types.ts';
+import { cleanDays, colorOf } from '../src/lib/workouts.ts';
 
 // 2026-12-21 is a Monday.
 const ppl = { from: '2026-12-07', days: ['Push', null, 'Pull', null, 'Legs', null, null] };
@@ -63,4 +66,35 @@ test('a two hour workout stays within 120 evenly spaced frames', () => {
   assert.ok(l.frames.length >= 50 && l.frames.length < 120, String(l.frames.length));
   const gaps = new Set(l.frames.slice(1).map((f, i) => f.t - l.frames[i].t));
   assert.equal(gaps.size, 1);
+});
+
+test('ranking goes by share of your own split, and equal shares share a place', () => {
+  const six = { from: '2026-12-07', days: ['A', 'B', 'C', 'D', 'E', 'F', null] };
+  const on = (n: number) => Array.from({ length: n }, (_, i) => addDays('2026-12-21', i));
+  const who = (name: string, split: typeof ppl, days: number) => ({ name, splits: [split], trained: on(days) });
+  const crew = [who('four of six', six, 4), who('none', six, 0), who('three of three', ppl, 3), who('six of six', six, 6)];
+  const rows = rank(crew, '2026-12-26', '2026-12-26');
+  assert.deepEqual(rows.map((r) => [r.m.name, r.place]).sort(), [['four of six', 3], ['none', null], ['six of six', 1], ['three of three', 1]]);
+  assert.deepEqual(crewTotal(rows.map((r) => r.week)), { done: 13, target: 21 });
+  // One person's extra day does not fill in for someone else.
+  assert.deepEqual(crewTotal(rank([who('extra', ppl, 5), who('none', ppl, 0)], '2026-12-26', '2026-12-26').map((r) => r.week)), { done: 3, target: 6 });
+});
+
+test('typed splits are tidied and coloured', () => {
+  assert.deepEqual(cleanDays([' Chest  and tris ', 'legs', 'Rest', '', '  ', null, 'off']), ['Chest and tris', 'Legs', null, null, null, null, null]);
+  assert.equal(colorOf('Chest and tris'), colorOf('Chest'));
+  assert.equal(colorOf('Glutes and core'), colorOf('Legs'));
+  assert.equal(colorOf('Yoga'), colorOf('Arms'));
+});
+
+test('inbox groups and workout lengths', () => {
+  const at = (day: string) => new Date(`${day}T12:00:00`).toISOString();
+  assert.deepEqual(['2026-12-26', '2026-12-25', '2026-12-22', '2026-12-19'].map((d) => dayGroup(at(d), '2026-12-26')), ['Today', 'Yesterday', 'Tuesday', 'Earlier']);
+  assert.deepEqual([20, 2880, 3600, 4500].map(length), ['20 sec', '48 min', '1 h', '1 h 15 min']);
+});
+
+test('the pinned thread comes first and replies stay under their comment', () => {
+  const c = (id: string, parent_id: string | null = null, pinned = false) => ({ id, parent_id, pinned }) as Comment;
+  const list = threads([c('a'), c('b', null, true), c('a1', 'a'), c('b1', 'b'), c('x1', 'hidden')]);
+  assert.deepEqual(list.map((t) => [t.top.id, ...t.replies.map((r) => r.id)]), [['b', 'b1'], ['a', 'a1'], ['x1']]);
 });
