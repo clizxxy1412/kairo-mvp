@@ -1,7 +1,9 @@
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
+import { APP_NAME } from '@/lib/brand';
 import { queries, refresh, summary, useMember } from '@/lib/data';
 import { clock, dayOf, today } from '@/lib/dates';
 import { draft } from '@/lib/draft';
@@ -9,16 +11,15 @@ import { Lapse, pack } from '@/lib/pack';
 import { useMe } from '@/lib/session';
 import { planFor } from '@/lib/stats';
 import type { Member } from '@/lib/types';
-import { colorOf } from '@/lib/workouts';
 import { Barbell } from '@/ui/Barbell';
 import { Capture, type CaptureHandle } from '@/ui/Capture';
 import { Flipbook } from '@/ui/Flipbook';
-import { Button, Field, Icon, IconButton, Row, Shade, Sheet, T, toast } from '@/ui/kit';
+import { Button, Field, Icon, IconButton, OnMedia, Row, Shade, Sheet, T, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { useScreenAwake } from '@/lib/awake';
 import { Timer } from '@/ui/PostView';
 import { WorkoutChips } from '@/ui/SplitEditor';
-import { color, plate } from '@/ui/theme';
+import { color, radius, space } from '@/ui/theme';
 import { Image } from 'expo-image';
 import { toBase64 } from '@/lib/bytes';
 
@@ -165,7 +166,9 @@ export default function Record() {
 
   const live = stage === 'filming' || stage === 'paused';
   return (
-    <View style={{ flex: 1, backgroundColor: color.black }}>
+    <OnMedia>
+    <StatusBar style="light" />
+    <View style={{ flex: 1, backgroundColor: color.media }}>
       <Capture
         ref={camera} facing={facing}
         onReady={() => {
@@ -177,10 +180,9 @@ export default function Record() {
       <Shade up style={[s.shade, { top: 0 }]} />
       <Shade style={[s.shade, { bottom: 0 }]} />
 
-      <View style={[s.top, { paddingTop: top + 8 }]}>
+      <View style={[s.top, { paddingTop: top + space.s }]}>
         <IconButton name="close" label="Close" onPress={close} size={30} />
         <Pressable accessibilityRole="button" accessibilityLabel={`Workout: ${workout}. Change`} onPress={() => setSheet('workout')} style={s.workout}>
-          <View style={{ width: 13, height: 13, borderRadius: 7, backgroundColor: colorOf(workout) }} />
           <T kind="heading">{workout}</T>
         </Pressable>
         <IconButton name="flip" label="Switch camera" onPress={() => setFacing(facing === 'front' ? 'back' : 'front')} size={28} />
@@ -188,20 +190,20 @@ export default function Record() {
 
       {!!problem && (
         <View style={s.problem}>
-          <T kind="title" style={{ textAlign: 'center' }}>Kairo needs the camera</T>
+          <T kind="title" style={{ textAlign: 'center' }}>{APP_NAME} needs the camera</T>
           <T style={{ textAlign: 'center' }}>{problem}</T>
         </View>
       )}
 
-      <View style={[s.bottom, { paddingBottom: bottom + 24 }]}>
+      <View style={[s.bottom, { paddingBottom: bottom + space.xl }]}>
         {live ? (
           <>
-            <T kind="display" style={s.time}>{clock(elapsed)}</T>
+            <T kind="clock">{clock(elapsed)}</T>
             {stage === 'paused' && <T kind="strong">Paused</T>}
             <View style={s.controls}>
               <Round icon="moon" label="Dim the screen" onPress={() => setDark(true)} />
               <Pressable accessibilityRole="button" accessibilityLabel={stage === 'filming' ? 'Pause' : 'Resume'} onPress={stage === 'filming' ? pause : film} style={s.shutter}>
-                <Icon name={stage === 'filming' ? 'pause' : 'play'} size={40} tint={color.black} />
+                <Icon name={stage === 'filming' ? 'pause' : 'play'} size={40} tint={color.textPrimary} filled />
               </Pressable>
               <Round icon="check" label="Finish workout" onPress={finish} />
             </View>
@@ -211,13 +213,13 @@ export default function Record() {
             <T style={{ textAlign: 'center' }}>
               {mode === 'timelapse' ? 'Prop your phone up and train. An hour becomes about ten seconds.' : 'One photo from the gym counts as a check-in.'}
             </T>
-            <Pressable accessibilityRole="button" accessibilityLabel={mode === 'timelapse' ? 'Start filming' : 'Take photo'} disabled={!cameraReady || !loadedDraft} onPress={start} style={({ pressed }) => [s.shutter, { backgroundColor: mode === 'timelapse' ? plate.red : plate.white }, (!cameraReady || pressed) && { opacity: 0.6 }]}>
-              <View style={s.shutterRing}><View style={s.shutterHub} /></View>
+            <Pressable accessibilityRole="button" accessibilityLabel={mode === 'timelapse' ? 'Start filming' : 'Take photo'} disabled={!cameraReady || !loadedDraft} onPress={start} style={({ pressed }) => [s.shutter, (!cameraReady || pressed) && { opacity: 0.6 }]}>
+              {mode === 'timelapse' ? <View style={s.shutterHub} /> : <Icon name="camera" size={32} tint={color.textPrimary} />}
             </Pressable>
             <View style={{ flexDirection: 'row' }}>
               {(['timelapse', 'photo'] as const).map((m) => (
                 <Pressable key={m} accessibilityRole="tab" accessibilityState={{ selected: mode === m }} onPress={() => setMode(m)} style={s.mode}>
-                  <T kind="heading" dim={mode !== m}>{m === 'timelapse' ? 'Timelapse' : 'Photo'}</T>
+                  <T kind="heading" dim={mode !== m} style={mode === m && { textDecorationLine: 'underline' }}>{m === 'timelapse' ? 'Timelapse' : 'Photo'}</T>
                 </Pressable>
               ))}
             </View>
@@ -227,13 +229,13 @@ export default function Record() {
 
       {dark && (
         <Pressable accessibilityRole="button" accessibilityLabel="Wake the screen" onPress={() => setDark(false)} style={s.dark}>
-          <T kind="display" tint="#6B7178" style={s.time}>{clock(elapsed)}</T>
-          <T kind="small" tint="#6B7178">{stage === 'filming' ? 'Still filming. Tap to wake.' : 'Paused. Tap to wake.'}</T>
+          <T kind="clock" dim>{clock(elapsed)}</T>
+          <T kind="small" dim>{stage === 'filming' ? 'Still filming. Tap to wake.' : 'Paused. Tap to wake.'}</T>
         </Pressable>
       )}
 
       <Sheet open={sheet === 'workout'} onClose={() => setSheet(null)} title="What are you training?">
-        <View style={{ padding: 16 }}>
+        <View style={{ padding: space.l }}>
           <WorkoutChips value={workout} onPick={(w) => {
             setPicked(w);
             setSheet(null);
@@ -251,6 +253,7 @@ export default function Record() {
         }} />
       </Sheet>
     </View>
+    </OnMedia>
   );
 }
 
@@ -294,41 +297,43 @@ function Review({ kind, workout, lapse, photo, seconds, startedAt, onPickWorkout
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: color.black }}>
+    <OnMedia>
+    <StatusBar style="light" />
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: color.media }}>
       {kind === 'photo' ? <Image source={{ uri: preview }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
         <Flipbook frames={frames} playing onFrame={(i) => timer.current?.show(i)} />
       )}
       <Shade up style={[s.shade, { top: 0 }]} />
       <Shade style={[s.shade, { bottom: 0, height: 480 }]} />
-      <View style={[s.top, { paddingTop: top + 8 }]}>
+      <View style={[s.top, { paddingTop: top + space.s }]}>
         <IconButton name="back" label={kind === 'photo' ? 'Retake' : 'Keep filming'} onPress={onBack} size={34} />
         <View style={{ flex: 1 }} />
         <IconButton name="trash" label="Throw it away" onPress={onDiscard} />
       </View>
       <View style={{ flex: 1 }} />
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: 16, paddingBottom: bottom + 16, gap: 14 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: space.l, paddingBottom: bottom + space.l, gap: space.m }}>
         {kind === 'timelapse' && <Timer ref={timer} frames={frames} total={Math.round(seconds)} />}
-        <Pressable accessibilityRole="button" accessibilityLabel={`Workout: ${workout}. Change`} onPress={() => setPicking(!picking)} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <View style={{ width: 13, height: 13, borderRadius: 7, backgroundColor: colorOf(workout) }} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Workout: ${workout}. Change`} onPress={() => setPicking(!picking)} style={{ flexDirection: 'row', gap: space.s, alignItems: 'center' }}>
           <T kind="heading">{workout}</T>
-          <Icon name="edit" size={18} tint={color.steel} />
+          <Icon name="edit" size={18} />
         </Pressable>
         {picking && <WorkoutChips value={workout} onPick={(w) => {
           onPickWorkout(w);
           setPicking(false);
         }} />}
         <Field label="Caption" value={caption} onChangeText={setCaption} maxLength={200} placeholder="How did it go?" />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: space.s }}>
           {(['friends', 'private'] as const).map((v) => (
-            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: visibility === v }} onPress={() => setVisibility(v)} style={[s.who, visibility === v && { borderColor: color.chalk }]}>
-              <Icon name={v === 'friends' ? 'crew' : 'lock'} size={20} />
-              <T kind="strong">{v === 'friends' ? 'Friends' : 'Only me'}</T>
+            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: visibility === v }} onPress={() => setVisibility(v)} style={[s.who, visibility === v && { backgroundColor: color.accentSoft, borderColor: color.textPrimary }]}>
+              <Icon name={v === 'friends' ? 'crew' : 'lock'} size={20} tint={color.textPrimary} />
+              <T kind="strong" tint={color.textPrimary}>{v === 'friends' ? 'Friends' : 'Only me'}</T>
             </Pressable>
           ))}
         </View>
         <Button title="Post workout" onPress={post} busy={busy} />
       </ScrollView>
     </KeyboardAvoidingView>
+    </OnMedia>
   );
 }
 
@@ -340,13 +345,13 @@ function Posted() {
   const { week, streak } = summary(member);
   const left = week.target - week.done;
   return (
-    <View style={{ flex: 1, padding: 24, paddingTop: top + 24, paddingBottom: bottom + 24, backgroundColor: color.black }}>
-      <View style={{ flex: 1, justifyContent: 'center', gap: 24 }}>
-        <View style={{ marginLeft: -24 }}><Barbell week={week} height={120} slam /></View>
+    <View style={{ flex: 1, padding: space.xl, paddingTop: top + space.xl, paddingBottom: bottom + space.xl, backgroundColor: color.background }}>
+      <View style={{ flex: 1, justifyContent: 'center', gap: space.xl }}>
+        <View style={{ marginLeft: -space.xl }}><Barbell week={week} height={120} slam /></View>
         <T kind="display" accessibilityRole="header">
           {left > 0 ? `${week.done} of ${week.target} this week` : week.target ? 'Week complete' : 'Workout posted'}
         </T>
-        <T dim>
+        <T>
           {left > 0 ? `${left} more to keep your word.` : 'You did what you said you would.'}
           {streak > 1 ? ` That is ${streak} workouts in a row.` : ''}
         </T>
@@ -358,17 +363,15 @@ function Posted() {
 
 const s = StyleSheet.create({
   shade: { position: 'absolute', left: 0, right: 0, height: 220 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
-  workout: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 6, backgroundColor: '#00000080' },
-  problem: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 36, gap: 10, pointerEvents: 'none' },
-  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', gap: 16, paddingHorizontal: 24 },
-  time: { fontSize: 88, lineHeight: 88, fontVariant: ['tabular-nums'] },
-  controls: { flexDirection: 'row', alignItems: 'center', gap: 32 },
-  shutter: { width: 84, height: 84, borderRadius: 42, backgroundColor: color.chalk, alignItems: 'center', justifyContent: 'center' },
-  shutterRing: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, borderColor: '#00000055', alignItems: 'center', justifyContent: 'center' },
-  shutterHub: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.black },
-  round: { width: 58, height: 58, borderRadius: 29, backgroundColor: '#1A1B1DE0', alignItems: 'center', justifyContent: 'center' },
-  mode: { paddingHorizontal: 14, minHeight: 44, justifyContent: 'center' },
-  dark: { ...StyleSheet.absoluteFill, backgroundColor: color.black, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  who: { flex: 1, flexDirection: 'row', gap: 8, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 6, borderWidth: 1.5, borderColor: color.knurl, backgroundColor: '#1A1B1DE0' },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.s },
+  workout: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, borderRadius: radius.button, backgroundColor: color.onMediaFill },
+  problem: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.s, pointerEvents: 'none' },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', gap: space.l, paddingHorizontal: space.xl },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: space.xxl },
+  shutter: { width: 84, height: 84, borderRadius: radius.round, borderWidth: 4, borderColor: color.onMedia, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
+  shutterHub: { width: 22, height: 22, borderRadius: radius.round, backgroundColor: color.onMedia },
+  round: { width: 58, height: 58, borderRadius: radius.round, backgroundColor: color.onMediaFill, alignItems: 'center', justifyContent: 'center' },
+  mode: { paddingHorizontal: space.m, minHeight: 44, justifyContent: 'center' },
+  dark: { ...StyleSheet.absoluteFill, backgroundColor: color.media, alignItems: 'center', justifyContent: 'center', gap: space.s },
+  who: { flex: 1, flexDirection: 'row', gap: space.s, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.button, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface },
 });

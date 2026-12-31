@@ -8,7 +8,10 @@ const env = { ...process.env, ...(demo && { EXPO_PUBLIC_SUPABASE_URL: '', EXPO_P
 execSync(`npx expo export --platform web --clear --output-dir ${out}`, { stdio: 'inherit', env });
 if (!demo) fs.rmSync(`${out}/demo`, { recursive: true, force: true });
 
-const page = fs.readFileSync(`${out}/index.html`, 'utf8').replaceAll('%WEB_BASE%', process.env.KAIRO_BASE_URL ?? '');
+const { name } = JSON.parse(fs.readFileSync('src/lib/brand.json', 'utf8'));
+const fill = (file) => fs.readFileSync(`${out}/${file}`, 'utf8').replaceAll('%WEB_BASE%', process.env.KAIRO_BASE_URL ?? '').replaceAll('%APP_NAME%', name);
+fs.writeFileSync(`${out}/manifest.json`, fill('manifest.json'));
+const page = fill('index.html');
 fs.writeFileSync(`${out}/index.html`, page);
 // GitHub Pages serves this for addresses that are not files, such as invite links.
 fs.writeFileSync(`${out}/404.html`, page);

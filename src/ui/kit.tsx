@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator, Animated, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View,
   type PressableProps, type StyleProp, type TextInputProps, type TextProps, type ViewStyle,
@@ -8,52 +8,58 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { api } from '@/lib/api';
-import { colorOf } from '@/lib/workouts';
 import { icons, type IconName } from './icons';
-import { color, font, people, plate } from './theme';
+import { useReduceMotion } from './motion';
+import { color, font, motion, radius, space, type } from './theme';
 
 /** On a computer the app sits in a phone-width column. */
 export const MAX_WIDTH = 480;
 
-const sizes = {
-  display: { fontFamily: font.heavy, fontSize: 44, lineHeight: 46 },
-  title: { fontFamily: font.heavy, fontSize: 28, lineHeight: 32 },
-  heading: { fontFamily: font.bold, fontSize: 21, lineHeight: 26 },
-  body: { fontFamily: font.text, fontSize: 16, lineHeight: 23 },
-  strong: { fontFamily: font.strong, fontSize: 16, lineHeight: 22 },
-  small: { fontFamily: font.medium, fontSize: 14, lineHeight: 19 },
-} as const;
+/** The ink that text and icons use here: dark on the app's own surfaces, white over video. */
+const DARK = { main: color.textPrimary, dim: color.textSecondary, hollow: color.surface };
+const LIGHT = { main: color.onMedia, dim: color.onMediaDim, hollow: color.onMediaFill };
+const Ink = createContext(DARK);
+export const useInk = () => useContext(Ink);
+export const OnMedia = ({ children }: { children: ReactNode }) => <Ink.Provider value={LIGHT}>{children}</Ink.Provider>;
 
-export function T({ kind = 'body', dim, tint, style, ...rest }: TextProps & { kind?: keyof typeof sizes; dim?: boolean; tint?: string }) {
-  return <Text {...rest} style={[sizes[kind], { color: tint ?? (dim ? color.steel : color.chalk) }, style]} />;
+/** `dim` is for things people can do without, such as how long ago something was. */
+export function T({ kind = 'body', dim, tint, style, ...rest }: TextProps & { kind?: keyof typeof type; dim?: boolean; tint?: string }) {
+  const ink = useContext(Ink);
+  return <Text {...rest} style={[type[kind], { color: tint ?? (dim ? ink.dim : ink.main) }, style]} />;
 }
 
-export function Icon({ name, size = 24, tint = color.chalk }: { name: IconName; size?: number; tint?: string }) {
+export function Icon({ name, size = 24, tint, filled }: { name: IconName; size?: number; tint?: string; filled?: boolean }) {
+  const ink = useContext(Ink);
+  const stroke = tint ?? ink.main;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Path d={icons[name]} fill={tint} />
+      <Path d={icons[name]} fill={filled ? stroke : 'none'} stroke={stroke} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-/** A Pressable that dips when touched and springs back past full size when let go. */
+/** A Pressable that dips when touched and springs back past full size when let go. With Reduce Motion on it only fades. */
 export function Pop({ style, onPressIn, onPressOut, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const reduce = useReduceMotion();
+  const press = useRef(new Animated.Value(0)).current;
   return (
     <AnimatedPressable
       {...rest}
       onPressIn={(e) => {
-        Animated.timing(scale, { toValue: 0.92, duration: 70, useNativeDriver: false }).start();
+        Animated.timing(press, { toValue: 1, duration: motion.quick / 2, useNativeDriver: false }).start();
         onPressIn?.(e);
       }}
       onPressOut={(e) => {
+        if (reduce) Animated.timing(press, { toValue: 0, duration: motion.quick, useNativeDriver: false }).start();
         // The push upward makes even the quickest tap visible.
-        Animated.spring(scale, { toValue: 1, velocity: 5, stiffness: 420, damping: 13, mass: 1, useNativeDriver: false }).start();
+        else Animated.spring(press, { toValue: 0, velocity: -5, stiffness: 420, damping: 18, mass: 1, useNativeDriver: false }).start();
         onPressOut?.(e);
       }}
-      style={[style, { transform: [{ scale }] }]}
+      style={[style, reduce
+        ? { opacity: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.6] }) }
+        : { transform: [{ scale: press.interpolate({ inputRange: [0, 1], outputRange: [1, 0.95] }) }] }]}
     />
   );
 }
@@ -72,61 +78,57 @@ export function Button({ title, onPress, kind = 'main', busy, disabled, icon, sm
   title: string; onPress(): void; kind?: 'main' | 'quiet' | 'danger'; busy?: boolean; disabled?: boolean;
   icon?: IconName; small?: boolean; style?: StyleProp<ViewStyle>;
 }) {
-  const ink = kind === 'main' ? color.black : kind === 'danger' ? '#FF6A6F' : color.chalk;
+  const ink = kind === 'danger' ? color.danger : color.textPrimary;
   return (
     <Pop
       accessibilityRole="button"
       accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
       disabled={disabled || busy}
       onPress={onPress}
+      hitSlop={small ? space.xs : undefined}
       style={[
-        s.button, small && s.buttonSmall, { backgroundColor: kind === 'main' ? color.chalk : color.knurl },
+        s.button, small && s.buttonSmall, kind === 'main' && s.buttonMain,
         disabled && { opacity: 0.4 }, style,
       ]}
     >
       {busy ? <ActivityIndicator color={ink} /> : (
         <>
-          {icon && <Icon name={icon} size={small ? 18 : 22} tint={ink} />}
-          <Text numberOfLines={1} style={{ fontFamily: font.bold, fontSize: small ? 17 : 20, color: ink }}>{title}</Text>
+          {icon && <Icon name={icon} size={small ? 18 : 20} tint={ink} />}
+          <T kind={small ? 'small' : 'strong'} numberOfLines={1} tint={ink} style={{ fontFamily: font.semibold }}>{title}</T>
         </>
       )}
     </Pop>
   );
 }
 
-export function Field({ label, hint, style, ...rest }: TextInputProps & { label: string; hint?: string }) {
+export function Field({ label, hint, problem, style, ...rest }: TextInputProps & { label: string; hint?: ReactNode; problem?: string }) {
   const [focus, setFocus] = useState(false);
   return (
-    <View style={{ gap: 6 }}>
-      <T kind="small" dim>{label}</T>
+    <View style={{ gap: space.s }}>
+      <T kind="small">{label}</T>
       <TextInput
         accessibilityLabel={label}
-        placeholderTextColor="#6E757D"
+        placeholderTextColor={color.textSecondary}
         {...rest}
         onFocus={() => setFocus(true)}
         onBlur={() => setFocus(false)}
-        style={[s.input, focus && { borderColor: color.chalk }, style]}
+        style={[s.input, focus && { borderColor: color.textPrimary }, !!problem && { borderColor: color.danger }, style]}
       />
-      {!!hint && <T kind="small" dim>{hint}</T>}
+      {problem ? <T kind="small" tint={color.danger} accessibilityLiveRegion="polite">{problem}</T> : typeof hint === 'string' ? <T kind="small">{hint}</T> : hint}
     </View>
   );
 }
 
-const tintsOf = (username: string) => people[[...username].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % people.length];
-
-/** Someone's photo, or their initials on a colour that is always the same for them. */
+/** Someone's photo, or their initials. */
 export function Avatar({ person, size = 44, ring }: { person: { name: string; username: string; avatar_path: string | null }; size?: number; ring?: string }) {
   const url = api.avatarUrl(person.avatar_path);
   const box = { width: size, height: size, borderRadius: size / 2 };
   return (
-    <View style={[box, s.avatar, { borderWidth: ring ? 3 : 0, borderColor: ring }]}>
+    <View style={[box, s.avatar, { borderWidth: ring ? 2 : 0, borderColor: ring }]}>
       {url ? <Image source={{ uri: url }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
-        <>
-          <LinearGradient colors={tintsOf(person.username)} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-          <Text style={{ fontFamily: font.heavy, fontSize: size * 0.42, color: color.chalk }}>
-            {person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
-          </Text>
-        </>
+        <Text allowFontScaling={false} style={{ fontFamily: font.semibold, fontSize: size * 0.36, color: color.textPrimary }}>
+          {person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
+        </Text>
       )}
     </View>
   );
@@ -135,7 +137,7 @@ export function Avatar({ person, size = 44, ring }: { person: { name: string; us
 export function Header({ title, left, right }: { title: string; left?: ReactNode; right?: ReactNode }) {
   const { top } = useSafeAreaInsets();
   return (
-    <View style={[s.header, { paddingTop: top + 8 }]}>
+    <View style={[s.header, { paddingTop: top + space.s }]}>
       {left}
       <T kind="title" accessibilityRole="header" style={{ flex: 1 }}>{title}</T>
       {right}
@@ -145,11 +147,13 @@ export function Header({ title, left, right }: { title: string; left?: ReactNode
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose(): void; title?: string; children: ReactNode }) {
   const { bottom } = useSafeAreaInsets();
+  const reduce = useReduceMotion();
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType={reduce ? 'fade' : 'slide'} onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.sheetWrap}>
+        <Ink.Provider value={DARK}>
         <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[s.sheet, { paddingBottom: bottom + 16 }]}>
+        <View style={[s.sheet, { paddingBottom: bottom + space.l }]}>
           {!!title && (
             <View style={s.sheetTitle}>
               <T kind="heading" style={{ flex: 1 }}>{title}</T>
@@ -158,6 +162,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
           )}
           {children}
         </View>
+        </Ink.Provider>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -166,13 +171,13 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
 export function Row({ icon, title, note, onPress, danger, right }: {
   icon?: IconName; title: string; note?: string; onPress?(): void; danger?: boolean; right?: ReactNode;
 }) {
-  const tint = danger ? '#FF6A6F' : color.chalk;
+  const tint = danger ? color.danger : color.textPrimary;
   return (
     <Pressable accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.row, pressed && s.pressed]}>
       {icon && <Icon name={icon} tint={tint} />}
       <View style={{ flex: 1 }}>
         <T kind="strong" tint={tint}>{title}</T>
-        {!!note && <T kind="small" dim>{note}</T>}
+        {!!note && <T kind="small">{note}</T>}
       </View>
       {right}
     </Pressable>
@@ -183,13 +188,13 @@ export function Empty({ title, body, children }: { title: string; body: string; 
   return (
     <View style={s.empty}>
       <T kind="title" style={{ textAlign: 'center' }}>{title}</T>
-      <T dim style={{ textAlign: 'center', maxWidth: 300 }}>{body}</T>
+      <T style={{ textAlign: 'center', maxWidth: 300 }}>{body}</T>
       {children}
     </View>
   );
 }
 
-export const Loading = () => <View style={s.empty}><ActivityIndicator color={color.steel} /></View>;
+export const Loading = () => <View style={s.empty}><ActivityIndicator color={color.textSecondary} /></View>;
 
 export function Failed({ error, retry }: { error: Error; retry(): void }) {
   return (
@@ -201,15 +206,22 @@ export function Failed({ error, retry }: { error: Error; retry(): void }) {
 
 /** What was trained, as a small see-through label that reads over any picture. */
 export const WorkoutPill = ({ workout, small, children }: { workout: string; small?: boolean; children?: ReactNode }) => (
-  <View style={[s.pill, small && s.pillSmall]}>
-    <View style={{ width: small ? 8 : 12, height: small ? 8 : 12, borderRadius: 6, backgroundColor: colorOf(workout) }} />
-    <T kind={small ? 'small' : 'heading'} numberOfLines={1} style={[{ flexShrink: 1 }, small && { fontSize: 13, lineHeight: 17 }]}>{workout}</T>
-    {children}
-  </View>
+  <OnMedia>
+    <View style={[s.pill, small && s.pillSmall]}>
+      <T kind={small ? 'tiny' : 'strong'} numberOfLines={1} style={{ flexShrink: 1 }}>{workout}</T>
+      {children}
+    </View>
+  </OnMedia>
 );
 
+/** A short label that stands for a state, such as New. */
+export const Tag = ({ title }: { title: string }) => (
+  <View style={s.tag}><T kind="tiny" tint={color.textPrimary}>{title}</T></View>
+);
+
+/** Darkens the edge of a video so white text on it can be read. */
 export const Shade = ({ style, up }: { style?: StyleProp<ViewStyle>; up?: boolean }) => (
-  <LinearGradient pointerEvents="none" colors={up ? ['#000000AA', '#00000000'] : ['#00000000', '#000000CC']} style={style} />
+  <LinearGradient pointerEvents="none" colors={up ? [color.mediaShade, color.clear] : [color.clear, color.mediaShade]} style={style} />
 );
 
 let show: (message: string) => void = () => {};
@@ -228,8 +240,8 @@ export function Toaster() {
   }, [message]);
   if (!message) return null;
   return (
-    <View pointerEvents="none" accessibilityLiveRegion="polite" style={[s.toast, { top: top + 12 }]}>
-      <T kind="strong" tint={color.black}>{message}</T>
+    <View pointerEvents="none" accessibilityLiveRegion="polite" style={[s.toast, { top: top + space.m }]}>
+      <T kind="small" tint={color.onMedia}>{message}</T>
     </View>
   );
 }
@@ -237,23 +249,34 @@ export function Toaster() {
 const s = StyleSheet.create({
   pressed: { opacity: 0.6 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  button: { minHeight: 52, borderRadius: 6, paddingHorizontal: 20, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  buttonSmall: { minHeight: 38, paddingHorizontal: 14 },
+  button: {
+    minHeight: 52, borderRadius: radius.button, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface,
+    paddingHorizontal: space.l, paddingVertical: space.s, flexDirection: 'row', gap: space.s, alignItems: 'center', justifyContent: 'center',
+  },
+  buttonMain: { backgroundColor: color.accent, borderColor: color.accent },
+  buttonSmall: { minHeight: 40, paddingHorizontal: space.m },
   input: {
-    minHeight: 50, borderRadius: 6, borderWidth: 1.5, borderColor: color.knurl, backgroundColor: color.rubber, color: color.chalk,
-    paddingHorizontal: 14, paddingVertical: 12, fontFamily: font.text, fontSize: 17, outlineWidth: 0,
+    minHeight: 52, borderRadius: radius.button, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface, color: color.textPrimary,
+    ...type.body, paddingHorizontal: space.l, paddingVertical: space.m, outlineWidth: 0,
   },
-  avatar: { overflow: 'hidden', backgroundColor: color.knurl, alignItems: 'center', justifyContent: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8, gap: 4, minHeight: 56 },
-  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000088' },
-  sheet: { backgroundColor: color.rubber, borderTopLeftRadius: 14, borderTopRightRadius: 14, paddingTop: 12, width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center', maxHeight: '86%' },
-  sheetTitle: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, paddingRight: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, minHeight: 56, paddingVertical: 8 },
-  empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 14, minHeight: 240 },
+  avatar: { overflow: 'hidden', backgroundColor: color.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.l, paddingBottom: space.s, gap: space.xs, minHeight: 56 },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: color.scrim },
+  sheet: {
+    backgroundColor: color.surface, borderTopLeftRadius: radius.card, borderTopRightRadius: radius.card, paddingTop: space.m,
+    width: '100%', maxWidth: MAX_WIDTH, alignSelf: 'center', maxHeight: '86%',
+  },
+  sheetTitle: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.l, paddingRight: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, minHeight: 56, paddingVertical: space.s },
+  empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.l, minHeight: 240 },
   pill: {
-    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', gap: 8, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 4,
-    backgroundColor: '#1616198C', borderWidth: 1, borderColor: '#FFFFFF24', ...(Platform.OS === 'web' && ({ backdropFilter: 'blur(12px)' } as object)),
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', maxWidth: '100%', gap: space.s, borderRadius: radius.round,
+    paddingHorizontal: space.m, paddingVertical: space.xs, backgroundColor: color.onMediaFill, borderWidth: 1, borderColor: color.onMediaLine,
   },
-  pillSmall: { gap: 5, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 1 },
-  toast: { position: 'absolute', alignSelf: 'center', maxWidth: 400, backgroundColor: plate.white, borderRadius: 6, paddingHorizontal: 16, paddingVertical: 10, zIndex: 100 },
+  pillSmall: { gap: space.xs, paddingHorizontal: space.s, paddingVertical: space.hair },
+  tag: { minWidth: 20, alignItems: 'center', borderRadius: radius.round, paddingHorizontal: space.s, paddingVertical: space.hair, backgroundColor: color.accent },
+  toast: {
+    position: 'absolute', alignSelf: 'center', maxWidth: 400, marginHorizontal: space.l, backgroundColor: color.textPrimary, borderRadius: radius.button,
+    paddingHorizontal: space.l, paddingVertical: space.m, zIndex: 100,
+  },
 });

@@ -2,11 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { api } from '@/lib/api';
+import { APP_NAME } from '@/lib/brand';
 import { refresh, useRelations } from '@/lib/data';
 import { Avatar, Button, Field, Header, IconButton, T } from '@/ui/kit';
 import { goBack, openPerson } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
 import { invite } from '@/ui/invite';
+import { space } from '@/ui/theme';
 
 export default function Friends() {
   const [text, setText] = useState('');
@@ -21,22 +23,22 @@ export default function Friends() {
   return (
     <>
       <Header title="Add friends" left={<IconButton name="back" label="Back" onPress={goBack} />} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.l, gap: space.l }}>
         <Button title="Send an invite link" icon="link" onPress={invite} />
-        <T kind="small" dim>Anyone who opens your link and signs up joins your crew straight away.</T>
-        <Field label="Find someone already on Kairo" placeholder="Name or username" value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} />
-        {found.error && <T dim>{found.error.message}</T>}
-        {found.data?.length === 0 && <T dim>Nobody by that name. Send them your link instead.</T>}
+        <T kind="small">Anyone who opens your link and signs up joins your crew straight away.</T>
+        <Field label={`Find someone already on ${APP_NAME}`} placeholder="Name or username" value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} />
+        {found.error && <T>{found.error.message}</T>}
+        {found.data?.length === 0 && <T>Nobody by that name. Send them your link instead.</T>}
         {found.data?.map((p) => {
           const r = relations[p.id] ?? 'none';
           return (
-            <Pressable key={p.id} accessibilityRole="link" onPress={() => openPerson(p.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable key={p.id} accessibilityRole="link" onPress={() => openPerson(p.id)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
               <Avatar person={p} size={48} />
               <View style={{ flex: 1 }}>
                 <T kind="strong">{p.name}</T>
                 <T kind="small" dim>@{p.username}</T>
               </View>
-              {r === 'friends' ? <T kind="small" dim>In your crew</T> : (
+              {r === 'friends' ? <T kind="small">In your crew</T> : (
                 <Button small kind={r === 'requested' ? 'quiet' : 'main'} disabled={r === 'requested'} title={r === 'requested' ? 'Sent' : r === 'incoming' ? 'Accept' : 'Add'}
                   onPress={() => attempt(() => api.addFriend(p.id), r === 'incoming' ? `${p.name} is in your crew.` : 'Request sent.', () => refresh('relations', 'crew', 'notices', 'posts'))} />
               )}

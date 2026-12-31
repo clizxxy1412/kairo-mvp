@@ -105,6 +105,7 @@ export function demoApi(): Api {
     async me() {
       return { profile: mine, hasSplit: !!me?.splits.length };
     },
+    usernameStatus: async (name) => (people.some((p) => p.username === name) ? 'taken' : /^(admin|support|repeat|kairo)$/.test(name) ? 'reserved' : 'free'),
     async createProfile(p) {
       mine = { ...person(ME, p.name), username: p.username };
       me = { profile: mine, splits: [], trained: [], live: null, nudged: false };

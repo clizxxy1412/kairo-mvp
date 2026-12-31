@@ -3,6 +3,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { useEffect, useImperativeHandle, useRef } from 'react';
 import { StyleSheet } from 'react-native';
+import { APP_NAME } from '@/lib/brand';
 import { fromBase64 } from '@/lib/bytes';
 
 export type Shot = { width: number; quality: number };
@@ -21,7 +22,7 @@ export function Capture({ ref, facing, onReady, onError }: CaptureProps) {
   useEffect(() => {
     if (!permission || permission.granted) return;
     if (permission.canAskAgain) ask();
-    else onError('Kairo cannot use the camera. Turn it on in Settings > Kairo > Camera.');
+    else onError(`${APP_NAME} cannot use the camera. Turn it on in Settings > ${APP_NAME} > Camera.`);
   }, [permission]);
 
   useImperativeHandle(ref, () => ({

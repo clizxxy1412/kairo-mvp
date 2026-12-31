@@ -9,6 +9,7 @@ import { useMe } from '@/lib/session';
 import { Button, Header, IconButton, Loading, T, toast } from '@/ui/kit';
 import { SplitEditor, type Days } from '@/ui/SplitEditor';
 import { goBack } from '@/ui/nav';
+import { space } from '@/ui/theme';
 
 export default function EditSplit() {
   const member = useMember(useMe().id);
@@ -34,8 +35,8 @@ export default function EditSplit() {
     <>
       <Header title="Your split" left={<IconButton name="back" label="Back" onPress={goBack} />} />
       {!days ? <Loading /> : (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 20 }}>
-          <T dim>Changes start tomorrow. Today's plan stays as it is.</T>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.l, gap: space.l }}>
+          <T>Changes start tomorrow. Today's plan stays as it is.</T>
           <SplitEditor days={days} onChange={setDays} />
           <Button title="Save split" onPress={save} busy={busy} disabled={!edited || !cleanDays(days).some(Boolean)} />
         </ScrollView>

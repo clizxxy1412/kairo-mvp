@@ -90,6 +90,8 @@ export type Notice = {
   actor: Profile;
 };
 
+/** 'unknown' when the database cannot say yet; saving still refuses a name that is taken. */
+export type UsernameStatus = 'free' | 'taken' | 'reserved' | 'invalid' | 'unknown';
 export type Relation = 'none' | 'requested' | 'incoming' | 'friends';
 export type ReportTarget = { post_id: string } | { comment_id: string } | { user_id: string } | { message_id: string };
 
@@ -107,6 +109,7 @@ export type Api = {
   updated(): Promise<boolean>;
 
   me(): Promise<{ profile: Profile | null; hasSplit: boolean }>;
+  usernameStatus(name: string): Promise<UsernameStatus>;
   createProfile(p: { username: string; name: string }): Promise<void>;
   updateProfile(p: { username: string; name: string; bio: string }): Promise<void>;
   setAvatar(jpeg: Uint8Array): Promise<void>;

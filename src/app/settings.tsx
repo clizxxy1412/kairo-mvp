@@ -8,6 +8,7 @@ import { useMe } from '@/lib/session';
 import { Button, Field, Header, IconButton, Row, Sheet, T } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
+import { space } from '@/ui/theme';
 
 export default function Settings() {
   const me = useMe();
@@ -35,12 +36,12 @@ export default function Settings() {
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
         <Row icon="document" title="Privacy policy" onPress={() => router.push('/legal/privacy')} />
         <Row icon="document" title="Terms" onPress={() => router.push('/legal/terms')} />
-        <Row icon="back" title="Sign out" onPress={api.signOut} />
+        <Row icon="leave" title="Sign out" onPress={api.signOut} />
         <Row icon="trash" danger title="Delete account" onPress={() => open('delete')} />
       </ScrollView>
 
       <Sheet open={sheet === 'password'} onClose={() => setSheet(null)} title="Change password">
-        <View style={{ padding: 16, gap: 14 }}>
+        <View style={{ padding: space.l, gap: space.m }}>
           <Field label="New password" value={text} onChangeText={setText} secureTextEntry autoComplete="new-password" hint="At least 8 characters" />
           <Button title="Change password" busy={busy} disabled={text.length < 8} onPress={() => act(() => api.changePassword(text), 'Password changed.')} />
         </View>
@@ -49,11 +50,11 @@ export default function Settings() {
         {blocked.data?.map((p) => (
           <Row key={p.id} title={p.name} note={`@${p.username}`} right={<Button small kind="quiet" title="Unblock" onPress={() => attempt(() => api.unblock(p.id), `${p.name} is unblocked.`, () => refresh('blocked', 'person'))} />} />
         ))}
-        {!blocked.data?.length && <T dim style={{ padding: 16 }}>{blocked.isPending ? 'Loading' : 'You have not blocked anyone.'}</T>}
+        {!blocked.data?.length && <T style={{ padding: space.l }}>{blocked.isPending ? 'Loading' : 'You have not blocked anyone.'}</T>}
       </Sheet>
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title="Delete your account?">
-        <View style={{ padding: 16, gap: 14 }}>
-          <T dim>Your profile, videos, comments, messages and streak are erased for good. There is no way to get them back.</T>
+        <View style={{ padding: space.l, gap: space.m }}>
+          <T>Your profile, videos, comments, messages and streak are erased for good. There is no way to get them back.</T>
           <Field label={`Type ${me.username} to confirm`} value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} />
           <Button kind="danger" title="Delete account" busy={busy} disabled={text !== me.username} onPress={() => act(api.deleteAccount, 'Account deleted.')} />
         </View>

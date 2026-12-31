@@ -6,7 +6,9 @@ import { api } from '@/lib/api';
 import { addDays, mondayOf, today } from '@/lib/dates';
 import { weekOf } from '@/lib/stats';
 import { Barbell } from '@/ui/Barbell';
+import { Logo } from '@/ui/Logo';
 import { Button, Field, T, toast } from '@/ui/kit';
+import { space } from '@/ui/theme';
 
 const monday = mondayOf(today());
 const sample = weekOf(
@@ -35,26 +37,26 @@ export default function Welcome() {
   };
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: top + 40, paddingBottom: bottom + 24, paddingHorizontal: 24, gap: 28 }}>
-      <View style={{ flex: 1, justifyContent: 'center', gap: 22, minHeight: 250 }}>
-        <View style={{ marginLeft: -24 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: top + space.xxxl, paddingBottom: bottom + space.xl, paddingHorizontal: space.xl, gap: space.xl }}>
+      <View style={{ flex: 1, justifyContent: 'center', gap: space.xl, minHeight: 250 }}>
+        <View style={{ marginLeft: -space.xl }}>
           <Barbell week={sample} height={128} slam />
         </View>
-        <T kind="display" accessibilityRole="header" style={{ fontSize: 60, lineHeight: 60 }}>Kairo</T>
+        <Logo width={240} />
         <T style={{ maxWidth: 320 }}>Pick your training days. Film the work. Your friends see whether you showed up.</T>
       </View>
       {api.demo ? (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: space.s }}>
           <Button title="Try the demo" onPress={() => api.signUp('', '')} />
-          <T kind="small" dim>The people in the demo are made up, and nothing you do is saved.</T>
+          <T kind="small">The people in the demo are made up, and nothing you do is saved.</T>
         </View>
       ) : (
-        <View style={{ gap: 14 }}>
+        <View style={{ gap: space.m }}>
           <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" inputMode="email" />
           <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete={mode === 'up' ? 'new-password' : 'current-password'} onSubmitEditing={go} hint={mode === 'up' ? 'At least 8 characters' : undefined} />
           <Button title={mode === 'up' ? 'Create account' : 'Sign in'} onPress={go} busy={busy} />
           {mode === 'up' && (
-            <T kind="small" dim style={{ textAlign: 'center' }}>
+            <T kind="small" style={{ textAlign: 'center' }}>
               By creating an account you agree to the <Link href="/legal/terms" style={{ textDecorationLine: 'underline' }}>terms</Link> and <Link href="/legal/privacy" style={{ textDecorationLine: 'underline' }}>privacy policy</Link>.
             </T>
           )}

@@ -15,7 +15,7 @@ import { goBack, openPerson } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
 import { attempt, ReportReasons } from '@/ui/PostMenu';
 import { PostThumb } from '@/ui/PostThumb';
-import { color } from '@/ui/theme';
+import { color, radius, space } from '@/ui/theme';
 
 const PAGE = 50;
 
@@ -73,7 +73,7 @@ export default function ChatScreen() {
     );
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingBottom: bottom + 10 }}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingBottom: bottom + space.s }}>
       <Header title={chat.name} left={back} right={<IconButton name="crew" label="People in this chat" onPress={() => setSheet('people')} />} />
       {messages.isPending ? <Loading /> : messages.error && !messages.data ? <Failed error={messages.error} retry={messages.refetch} /> : !messages.data!.length ? (
         <Empty title="Say something" body="Everyone in this chat will see it." />
@@ -83,7 +83,7 @@ export default function ChatScreen() {
           style={{ flex: 1 }}
           data={messages.data}
           keyExtractor={(m) => m.id}
-          contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8 }}
+          contentContainerStyle={{ paddingHorizontal: space.m, paddingVertical: space.s }}
           renderItem={({ item, index }) => (
             <Bubble message={item} mine={item.user_id === me.id} first={messages.data![index + 1]?.user_id !== item.user_id} onHold={() => setChosen(item)} />
           )}
@@ -91,8 +91,8 @@ export default function ChatScreen() {
           onEndReached={() => messages.data!.length === limit && setLimit(limit + PAGE)}
         />
       )}
-      <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 6 }}>
-        <IconButton name="plus" label="Share a workout" style={{ marginTop: 10, marginRight: -12 }} onPress={() => setSheet('share')} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.xs }}>
+        <IconButton name="plus" label="Share a workout" style={{ marginTop: space.s, marginRight: -space.m }} onPress={() => setSheet('share')} />
         <View style={{ flex: 1 }}><Composer label="Message" value={body} onChange={setBody} onSend={() => send(body.trim())} maxLength={1000} /></View>
       </View>
 
@@ -106,7 +106,7 @@ export default function ChatScreen() {
               <Pressable accessibilityRole="link" onPress={() => {
                 setSheet(null);
                 openPerson(p.id);
-              }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}>
                 <Avatar person={p} size={40} />
                 <T kind="strong" style={{ flex: 1 }}>{p.id === me.id ? 'You' : p.name}</T>
               </Pressable>
@@ -123,8 +123,8 @@ export default function ChatScreen() {
         </ScrollView>
       </Sheet>
       <Sheet open={sheet === 'add'} onClose={() => setSheet(null)} title="Add people">
-        <View style={{ padding: 16, gap: 16 }}>
-          <T kind="small" dim>They will be able to read earlier messages too.</T>
+        <View style={{ padding: space.l, gap: space.l }}>
+          <T kind="small">They will be able to read earlier messages too.</T>
           <PeoplePicker picked={adding} onChange={setAdding} without={chat.members.map((m) => m.id)} />
           <Button title="Add to chat" disabled={!adding.length} onPress={() => attempt(() => api.addToChat(id, adding), 'Added.', () => {
             refresh('chats');
@@ -133,8 +133,8 @@ export default function ChatScreen() {
         </View>
       </Sheet>
       <Sheet open={sheet === 'leave'} onClose={() => setSheet(null)} title={`Leave ${chat.name}?`}>
-        <View style={{ padding: 16, gap: 12 }}>
-          <T dim>You stop getting its messages. Someone in the chat has to add you to come back.</T>
+        <View style={{ padding: space.l, gap: space.m }}>
+          <T>You stop getting its messages. Someone in the chat has to add you to come back.</T>
           <Button kind="danger" title="Leave chat" onPress={() => attempt(() => api.removeFromChat(id, me.id), `You left ${chat.name}.`, () => {
             setSheet(null);
             goBack();
@@ -157,24 +157,24 @@ export default function ChatScreen() {
 
 function Bubble({ message: m, mine, first, onHold }: { message: Message; mine: boolean; first: boolean; onHold(): void }) {
   return (
-    <View style={{ flexDirection: 'row', gap: 8, marginTop: first ? 14 : 3, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+    <View style={{ flexDirection: 'row', gap: space.s, marginTop: first ? 14 : 3, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
       {!mine && <View style={{ width: 32 }}>{first && <Avatar person={m.author} size={32} />}</View>}
-      <View style={{ maxWidth: '76%', gap: 4, alignItems: mine ? 'flex-end' : 'flex-start' }}>
-        {first && <T kind="small" dim>{mine ? '' : `${m.author.name}  `}{ago(m.created_at)}</T>}
+      <View style={{ maxWidth: '76%', gap: space.xs, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+        {first && <T kind="small">{mine ? '' : `${m.author.name}  `}<T kind="small" dim>{ago(m.created_at)}</T></T>}
         {m.shared && (m.post ? (
           <Pressable accessibilityRole="link" accessibilityLabel={`${m.post.workout} by ${m.post.name}`} onLongPress={onHold} onPress={() => router.push({ pathname: '/post/[id]', params: { id: m.post!.id } })} style={s.shared}>
             <Image source={{ uri: m.post.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
             <Shade style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 }} />
-            <View style={s.play}><Icon name="play" size={40} tint="#F4F3EFD0" /></View>
-            <View style={{ padding: 8, gap: 4 }}>
-              <T kind="strong" numberOfLines={1}>{m.post.name}</T>
+            <View style={s.play}><Icon name="play" size={40} tint={color.onMedia} /></View>
+            <View style={{ padding: space.s, gap: space.xs }}>
+              <T kind="strong" numberOfLines={1} tint={color.onMedia}>{m.post.name}</T>
               <WorkoutPill small workout={m.post.workout} />
             </View>
           </Pressable>
-        ) : <Pressable onLongPress={onHold} style={s.bubble}><T dim>This workout was deleted, or only their friends can see it.</T></Pressable>)}
+        ) : <Pressable onLongPress={onHold} style={s.bubble}><T>This workout was deleted, or only their friends can see it.</T></Pressable>)}
         {!!m.body && (
-          <Pressable accessibilityHint="Hold for options" onLongPress={onHold} style={[s.bubble, mine && { backgroundColor: color.chalk }]}>
-            <T tint={mine ? color.black : color.chalk}>{m.body}</T>
+          <Pressable accessibilityHint="Hold for options" onLongPress={onHold} style={[s.bubble, mine && s.mine]}>
+            <T>{m.body}</T>
           </Pressable>
         )}
       </View>
@@ -188,19 +188,20 @@ function SharePicker({ onPick }: { onPick(postId: string): void }) {
   if (feed.isPending) return <Loading />;
   return (
     <ScrollView>
-      <T kind="small" dim style={{ paddingHorizontal: 16, paddingBottom: 10 }}>A workout opens only for friends of whoever posted it.</T>
-      {!posts.length && <T dim style={{ padding: 16 }}>No workouts to share yet.</T>}
+      <T kind="small" style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>A workout opens only for friends of whoever posted it.</T>
+      {!posts.length && <T style={{ padding: space.l }}>No workouts to share yet.</T>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         {posts.map((p) => <PostThumb key={p.id} post={p} onPress={() => onPick(p.id)} />)}
       </View>
-      {feed.hasNextPage && <Button small kind="quiet" title="Show more" busy={feed.isFetchingNextPage} style={{ margin: 16 }} onPress={() => feed.fetchNextPage()} />}
+      {feed.hasNextPage && <Button small kind="quiet" title="Show more" busy={feed.isFetchingNextPage} style={{ margin: space.l }} onPress={() => feed.fetchNextPage()} />}
     </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
-  member: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 56 },
-  bubble: { borderRadius: 16, paddingHorizontal: 13, paddingVertical: 8, backgroundColor: color.knurl },
-  shared: { width: 170, height: 226, borderRadius: 14, overflow: 'hidden', backgroundColor: color.rubber, justifyContent: 'flex-end' },
+  member: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, minHeight: 56 },
+  mine: { backgroundColor: color.accentSoft, borderColor: color.accentSoft },
+  bubble: { borderRadius: radius.card, borderWidth: 1, borderColor: color.border, paddingHorizontal: space.m, paddingVertical: space.s, backgroundColor: color.surface },
+  shared: { width: 170, height: 226, borderRadius: radius.card, overflow: 'hidden', backgroundColor: color.surface, justifyContent: 'flex-end' },
   play: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
 });
