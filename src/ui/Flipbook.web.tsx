@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { FPS } from '@/lib/pack';
 import type { FlipbookProps } from './Flipbook';
 
-export function Flipbook({ frames, playing, onFrame }: FlipbookProps) {
+export function Flipbook({ frames, playing, onFrame, fit = 'cover' }: FlipbookProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef({ index: 0, playing });
   state.current.playing = playing;
@@ -34,5 +34,5 @@ export function Flipbook({ frames, playing, onFrame }: FlipbookProps) {
     };
   }, [frames]);
 
-  return <canvas ref={canvas} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />;
+  return <canvas ref={canvas} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: fit }} />;
 }

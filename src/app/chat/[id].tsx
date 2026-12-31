@@ -10,7 +10,8 @@ import { ago } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Message } from '@/lib/types';
 import { Composer } from '@/ui/Comments';
-import { Avatar, Button, Empty, Failed, Header, Icon, IconButton, Loading, Row, Shade, Sheet, T, toast, WorkoutPill } from '@/ui/kit';
+import { titleOf } from '@/ui/PostSheets';
+import { Avatar, Button, Empty, Failed, FocusPill, Header, Icon, IconButton, Loading, Row, Shade, Sheet, T, toast } from '@/ui/kit';
 import { goBack, openPerson } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
 import { attempt, ReportReasons } from '@/ui/PostMenu';
@@ -162,13 +163,13 @@ function Bubble({ message: m, mine, first, onHold }: { message: Message; mine: b
       <View style={{ maxWidth: '76%', gap: space.xs, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {first && <T kind="small">{mine ? '' : `${m.author.name}  `}<T kind="small" dim>{ago(m.created_at)}</T></T>}
         {m.shared && (m.post ? (
-          <Pressable accessibilityRole="link" accessibilityLabel={`${m.post.workout} by ${m.post.name}`} onLongPress={onHold} onPress={() => router.push({ pathname: '/post/[id]', params: { id: m.post!.id } })} style={s.shared}>
+          <Pressable accessibilityRole="link" accessibilityLabel={`${titleOf(m.post)} by ${m.post.name}`} onLongPress={onHold} onPress={() => router.push({ pathname: '/post/[id]', params: { id: m.post!.id } })} style={s.shared}>
             <Image source={{ uri: m.post.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
             <Shade style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 }} />
             <View style={s.play}><Icon name="play" size={40} tint={color.onMedia} /></View>
             <View style={{ padding: space.s, gap: space.xs }}>
               <T kind="strong" numberOfLines={1} tint={color.onMedia}>{m.post.name}</T>
-              <WorkoutPill small workout={m.post.workout} />
+              <FocusPill small focus={m.post.workout} />
             </View>
           </Pressable>
         ) : <Pressable onLongPress={onHold} style={s.bubble}><T>This workout was deleted, or only their friends can see it.</T></Pressable>)}

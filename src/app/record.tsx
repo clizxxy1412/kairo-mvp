@@ -5,20 +5,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { APP_NAME } from '@/lib/brand';
 import { queries, refresh, summary, useMember } from '@/lib/data';
-import { clock, dayOf, today } from '@/lib/dates';
+import { clock, dayOf } from '@/lib/dates';
 import { draft } from '@/lib/draft';
 import { Lapse, pack } from '@/lib/pack';
 import { useMe } from '@/lib/session';
-import { planFor } from '@/lib/stats';
-import type { Member } from '@/lib/types';
-import { Barbell } from '@/ui/Barbell';
 import { Capture, type CaptureHandle } from '@/ui/Capture';
 import { Flipbook } from '@/ui/Flipbook';
 import { Button, Field, Icon, IconButton, OnMedia, Row, Shade, Sheet, T, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { useScreenAwake } from '@/lib/awake';
 import { Timer } from '@/ui/PostView';
-import { WorkoutChips } from '@/ui/SplitEditor';
+import { WeekDots } from '@/ui/WeekDots';
 import { color, radius, space } from '@/ui/theme';
 import { Image } from 'expo-image';
 import { toBase64 } from '@/lib/bytes';
@@ -26,13 +23,14 @@ import { toBase64 } from '@/lib/bytes';
 const FRAME = { width: 480, quality: 0.6 };
 const PHOTO = { width: 1080, quality: 0.8 };
 
+const ASK = "What's your focus?";
+const MAX_FOCUS = 60;
+
 type Stage = 'ready' | 'filming' | 'paused' | 'review' | 'posted';
 
 export default function Record() {
   useScreenAwake();
   const { top, bottom } = useSafeAreaInsets();
-  const me = useMember(useMe().id);
-  const plan = me && planFor(me.splits, today());
   const camera = useRef<CaptureHandle>(null);
   const lapse = useRef(new Lapse());
   const photo = useRef<Uint8Array | null>(null);
@@ -41,29 +39,28 @@ export default function Record() {
 
   const [stage, setStage] = useState<Stage>('ready');
   const [mode, setMode] = useState<'timelapse' | 'photo'>('timelapse');
-  const [picked, setPicked] = useState<string | null>(null);
+  const [focus, setFocus] = useState('');
   const [facing, setFacing] = useState<'front' | 'back'>('front');
   const [cameraReady, setCameraReady] = useState(false);
   const [problem, setProblem] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [dark, setDark] = useState(false);
-  const [sheet, setSheet] = useState<'workout' | 'discard' | null>(null);
+  const [sheet, setSheet] = useState<'focus' | 'discard' | null>(null);
   const [loadedDraft, setLoadedDraft] = useState(false);
-  const workout = picked ?? plan ?? 'Full body';
   const stageRef = useRef(stage);
   stageRef.current = stage;
 
   const time = () => run.current.before + (stageRef.current === 'filming' ? (Date.now() - run.current.since) / 1000 : 0);
-  const meta = (at: number) => ({ workout, startedAt: run.current.startedAt, elapsed: at, interval: lapse.current.interval });
+  const meta = (at: number) => ({ workout: focus.trim(), startedAt: run.current.startedAt, elapsed: at, interval: lapse.current.interval });
 
-  // Pick up a workout that was cut off by a reload or crash.
+  // Pick up a clip that was cut off by a reload or crash.
   useEffect(() => {
     draft.load().then((d) => {
       if (d && Date.now() - Date.parse(d.startedAt) < 20 * 3600e3) {
         lapse.current = Lapse.restore(d.frames, d.interval);
         run.current.before = d.elapsed;
         run.current.startedAt = d.startedAt;
-        setPicked(d.workout);
+        setFocus(d.workout);
         setElapsed(d.elapsed);
         setStage('paused');
       } else if (d) draft.clear();
@@ -94,7 +91,7 @@ export default function Record() {
       run.current.busy = false;
     }, 250);
     return () => clearInterval(timer);
-  }, [stage, workout]);
+  }, [stage, focus]);
 
   // Leaving the app stops the clock; coming back starts it again.
   const away = useRef(false);
@@ -129,7 +126,7 @@ export default function Record() {
       return setStage('review');
     }
     run.current.startedAt = new Date().toISOString();
-    api.setLive(workout).catch(() => {});
+    api.setLive(focus.trim()).catch(() => {});
     film();
   };
   const finish = () => {
@@ -152,9 +149,9 @@ export default function Record() {
   if (stage === 'review')
     return (
       <Review
-        kind={mode === 'photo' ? 'photo' : 'timelapse'} workout={workout} lapse={lapse.current} photo={photo.current}
+        kind={mode === 'photo' ? 'photo' : 'timelapse'} focus={focus} lapse={lapse.current} photo={photo.current}
         seconds={run.current.before} startedAt={run.current.startedAt}
-        onPickWorkout={setPicked}
+        onFocus={setFocus}
         onDiscard={discard}
         onBack={() => setStage(mode === 'photo' ? 'ready' : 'paused')}
         onPosted={() => {
@@ -182,8 +179,9 @@ export default function Record() {
 
       <View style={[s.top, { paddingTop: top + space.s }]}>
         <IconButton name="close" label="Close" onPress={close} size={30} />
-        <Pressable accessibilityRole="button" accessibilityLabel={`Workout: ${workout}. Change`} onPress={() => setSheet('workout')} style={s.workout}>
-          <T kind="heading">{workout}</T>
+        <Pressable accessibilityRole="button" accessibilityLabel={focus ? `Focus: ${focus}. Change` : ASK} onPress={() => setSheet('focus')} style={s.focus}>
+          <T kind="strong" numberOfLines={1} style={{ flexShrink: 1 }}>{focus || ASK}</T>
+          <Icon name="edit" size={18} />
         </Pressable>
         <IconButton name="flip" label="Switch camera" onPress={() => setFacing(facing === 'front' ? 'back' : 'front')} size={28} />
       </View>
@@ -205,13 +203,13 @@ export default function Record() {
               <Pressable accessibilityRole="button" accessibilityLabel={stage === 'filming' ? 'Pause' : 'Resume'} onPress={stage === 'filming' ? pause : film} style={s.shutter}>
                 <Icon name={stage === 'filming' ? 'pause' : 'play'} size={40} tint={color.textPrimary} filled />
               </Pressable>
-              <Round icon="check" label="Finish workout" onPress={finish} />
+              <Round icon="check" label="Finish clip" onPress={finish} />
             </View>
           </>
         ) : (
           <>
             <T style={{ textAlign: 'center' }}>
-              {mode === 'timelapse' ? 'Prop your phone up and train. An hour becomes about ten seconds.' : 'One photo from the gym counts as a check-in.'}
+              {mode === 'timelapse' ? 'Prop your phone up and get to work. An hour becomes about ten seconds.' : 'One photo keeps your streak going.'}
             </T>
             <Pressable accessibilityRole="button" accessibilityLabel={mode === 'timelapse' ? 'Start filming' : 'Take photo'} disabled={!cameraReady || !loadedDraft} onPress={start} style={({ pressed }) => [s.shutter, (!cameraReady || pressed) && { opacity: 0.6 }]}>
               {mode === 'timelapse' ? <View style={s.shutterHub} /> : <Icon name="camera" size={32} tint={color.textPrimary} />}
@@ -234,15 +232,13 @@ export default function Record() {
         </Pressable>
       )}
 
-      <Sheet open={sheet === 'workout'} onClose={() => setSheet(null)} title="What are you training?">
-        <View style={{ padding: space.l }}>
-          <WorkoutChips value={workout} onPick={(w) => {
-            setPicked(w);
-            setSheet(null);
-          }} />
+      <Sheet open={sheet === 'focus'} onClose={() => setSheet(null)} title={ASK}>
+        <View style={{ padding: space.l, gap: space.l }}>
+          <Field label="Focus" value={focus} onChangeText={setFocus} maxLength={MAX_FOCUS} placeholder="Optional" autoFocus onSubmitEditing={() => setSheet(null)} />
+          <Button title="Done" onPress={() => setSheet(null)} />
         </View>
       </Sheet>
-      <Sheet open={sheet === 'discard'} onClose={() => setSheet(null)} title="Leave this workout?">
+      <Sheet open={sheet === 'discard'} onClose={() => setSheet(null)} title="Leave this clip?">
         <Row icon="check" title="Finish and post it" onPress={() => {
           setSheet(null);
           finish();
@@ -265,14 +261,13 @@ function Round({ icon, label, onPress }: { icon: 'moon' | 'check'; label: string
   );
 }
 
-function Review({ kind, workout, lapse, photo, seconds, startedAt, onPickWorkout, onDiscard, onBack, onPosted }: {
-  kind: 'timelapse' | 'photo'; workout: string; lapse: Lapse; photo: Uint8Array | null; seconds: number; startedAt: string;
-  onPickWorkout(w: string): void; onDiscard(): void; onBack(): void; onPosted(): void;
+function Review({ kind, focus, lapse, photo, seconds, startedAt, onFocus, onDiscard, onBack, onPosted }: {
+  kind: 'timelapse' | 'photo'; focus: string; lapse: Lapse; photo: Uint8Array | null; seconds: number; startedAt: string;
+  onFocus(text: string): void; onDiscard(): void; onBack(): void; onPosted(): void;
 }) {
   const { top, bottom } = useSafeAreaInsets();
   const [caption, setCaption] = useState('');
   const [visibility, setVisibility] = useState<'friends' | 'private'>('friends');
-  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const timer = useRef<{ show(i: number): void }>(null);
   const frames = lapse.frames;
@@ -282,7 +277,7 @@ function Review({ kind, workout, lapse, photo, seconds, startedAt, onPickWorkout
     setBusy(true);
     try {
       await api.createPost({
-        kind, workout, caption: caption.trim(), visibility, duration_s: Math.round(seconds),
+        kind, workout: focus.trim(), caption: caption.trim(), visibility, duration_s: Math.round(seconds),
         media: kind === 'photo' ? photo! : pack(frames),
         cover: kind === 'photo' ? photo! : frames[Math.floor(frames.length / 2)].jpeg,
         local_date: dayOf(new Date(startedAt)),
@@ -313,14 +308,7 @@ function Review({ kind, workout, lapse, photo, seconds, startedAt, onPickWorkout
       <View style={{ flex: 1 }} />
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: space.l, paddingBottom: bottom + space.l, gap: space.m }}>
         {kind === 'timelapse' && <Timer ref={timer} frames={frames} total={Math.round(seconds)} />}
-        <Pressable accessibilityRole="button" accessibilityLabel={`Workout: ${workout}. Change`} onPress={() => setPicking(!picking)} style={{ flexDirection: 'row', gap: space.s, alignItems: 'center' }}>
-          <T kind="heading">{workout}</T>
-          <Icon name="edit" size={18} />
-        </Pressable>
-        {picking && <WorkoutChips value={workout} onPick={(w) => {
-          onPickWorkout(w);
-          setPicking(false);
-        }} />}
+        <Field label={ASK} value={focus} onChangeText={onFocus} maxLength={MAX_FOCUS} placeholder="Optional" />
         <Field label="Caption" value={caption} onChangeText={setCaption} maxLength={200} placeholder="How did it go?" />
         <View style={{ flexDirection: 'row', gap: space.s }}>
           {(['friends', 'private'] as const).map((v) => (
@@ -330,31 +318,25 @@ function Review({ kind, workout, lapse, photo, seconds, startedAt, onPickWorkout
             </Pressable>
           ))}
         </View>
-        <Button title="Post workout" onPress={post} busy={busy} />
+        <Button title="Post" onPress={post} busy={busy} />
       </ScrollView>
     </KeyboardAvoidingView>
     </OnMedia>
   );
 }
 
-/** The payoff: the plate you just earned slides onto your bar. */
+/** The payoff: today's dot fills in and the streak goes up. */
 function Posted() {
   const { top, bottom } = useSafeAreaInsets();
-  const member = useMember(useMe().id) as Member | undefined;
+  const member = useMember(useMe().id);
   if (!member) return null;
   const { week, streak } = summary(member);
-  const left = week.target - week.done;
   return (
     <View style={{ flex: 1, padding: space.xl, paddingTop: top + space.xl, paddingBottom: bottom + space.xl, backgroundColor: color.background }}>
       <View style={{ flex: 1, justifyContent: 'center', gap: space.xl }}>
-        <View style={{ marginLeft: -space.xl }}><Barbell week={week} height={120} slam /></View>
-        <T kind="display" accessibilityRole="header">
-          {left > 0 ? `${week.done} of ${week.target} this week` : week.target ? 'Week complete' : 'Workout posted'}
-        </T>
-        <T>
-          {left > 0 ? `${left} more to keep your word.` : 'You did what you said you would.'}
-          {streak > 1 ? ` That is ${streak} workouts in a row.` : ''}
-        </T>
+        <T kind="display" accessibilityRole="header">{streak > 1 ? `${streak} day streak` : 'Posted'}</T>
+        <WeekDots week={week} size={40} />
+        <T>{streak > 1 ? 'Come back tomorrow to keep it going.' : 'Post again tomorrow to start a streak.'}</T>
       </View>
       <Button title="Done" onPress={goBack} />
     </View>
@@ -364,7 +346,7 @@ function Posted() {
 const s = StyleSheet.create({
   shade: { position: 'absolute', left: 0, right: 0, height: 220 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.s },
-  workout: { flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, borderRadius: radius.button, backgroundColor: color.onMediaFill },
+  focus: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, borderRadius: radius.button, backgroundColor: color.onMediaFill },
   problem: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: space.xxl, gap: space.s, pointerEvents: 'none' },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', gap: space.l, paddingHorizontal: space.xl },
   controls: { flexDirection: 'row', alignItems: 'center', gap: space.xxl },

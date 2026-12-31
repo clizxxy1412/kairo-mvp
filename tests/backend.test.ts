@@ -189,6 +189,18 @@ test('an invite link connects two people, and codes are private', async () => {
   assert.equal((await crew(cat)).length, 2);
 });
 
+test('a post and a live session may leave the focus empty', async () => {
+  for (const workout of ['', 'x'.repeat(60)]) {
+    const made = await post(ann, { workout });
+    assert.ifError(made.error);
+    await ann.db.from('posts').delete().eq('id', made.row.id);
+  }
+  refused(await post(ann, { workout: 'x'.repeat(61) }));
+  await ann.db.from('live_sessions').delete().eq('user_id', ann.id);
+  assert.ifError((await ann.db.from('live_sessions').insert({ user_id: ann.id, workout: '' })).error);
+  await ann.db.from('live_sessions').delete().eq('user_id', ann.id);
+});
+
 test('group chats: members only, friends only, and shared workouts stay with friends', async () => {
   // bob and cat are both friends with ann, but not with each other.
   refused(await bob.db.rpc('create_chat', { chat_name: 'x', people: [cat.id] }));

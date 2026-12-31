@@ -12,27 +12,31 @@ import { APP_NAME } from '@/lib/brand';
 import { queries } from '@/lib/data';
 import { SessionProvider, useSession } from '@/lib/session';
 import { Button, Empty, MAX_WIDTH, Toaster } from '@/ui/kit';
+import { Launch } from '@/ui/Launch';
 import { color } from '@/ui/theme';
 
 export default function Root() {
   const [loaded, failed] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold });
-  if (!loaded && !failed) return null;
+  const fonts = loaded || !!failed;
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queries}>
         <SessionProvider>
           <View style={{ flex: 1, backgroundColor: color.background, alignItems: 'center' }}>
             <View style={{ flex: 1, width: '100%', maxWidth: MAX_WIDTH, overflow: 'hidden' }}>
-              <Screens />
+              {fonts && <Screens />}
               <Toaster />
             </View>
           </View>
+          <Opening fonts={fonts} />
           <StatusBar style="dark" />
         </SessionProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );
 }
+
+const Opening = ({ fonts }: { fonts: boolean }) => <Launch ready={useSession().status !== 'loading' && fonts} />;
 
 function Screens() {
   const { status, problem, retry } = useSession();
@@ -53,7 +57,6 @@ function Screens() {
         <Stack.Screen name="friends" />
         <Stack.Screen name="chats" />
         <Stack.Screen name="chat/[id]" />
-        <Stack.Screen name="split" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="edit-profile" />
       </Stack.Protected>

@@ -1,8 +1,7 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { api } from '@/lib/api';
-import { patchPost, refresh, useChats, useUpdated } from '@/lib/data';
+import { patchPost, refresh } from '@/lib/data';
 import { useMe } from '@/lib/session';
 import type { Post, ReportTarget } from '@/lib/types';
 import { Button, Row, Sheet, T, toast } from './kit';
@@ -23,8 +22,7 @@ export const attempt = async (work: () => Promise<unknown>, done: string, then?:
 
 export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: boolean; onClose(): void; onGone(): void }) {
   const mine = useMe().id === post.user_id;
-  const [step, setStep] = useState<'menu' | 'chat' | 'delete' | 'report' | 'block'>('menu');
-  const canChat = useUpdated() && post.visibility === 'friends';
+  const [step, setStep] = useState<'menu' | 'delete' | 'report' | 'block'>('menu');
   const close = () => {
     onClose();
     setStep('menu');
@@ -34,15 +32,13 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
     onGone();
   };
   const other = post.visibility === 'friends' ? 'private' : 'friends';
-  const titles = { menu: undefined, chat: 'Send to a chat', delete: 'Delete this workout?', report: 'Report this workout', block: `Block ${post.name}?` };
+  const titles = { menu: undefined, delete: 'Delete this post?', report: 'Report this post', block: `Block ${post.name}?` };
 
   return (
     <Sheet open={open} onClose={close} title={titles[step]}>
-      {step === 'menu' && canChat && <Row icon="chat" title="Send to a chat" onPress={() => setStep('chat')} />}
-      {step === 'chat' && <PickChat post={post} onDone={close} />}
       {step === 'menu' && mine && (
         <>
-          <Row icon={other === 'private' ? 'lock' : 'crew'} title={other === 'private' ? 'Make it private' : 'Show it to friends'} note="It counts toward your week either way"
+          <Row icon={other === 'private' ? 'lock' : 'crew'} title={other === 'private' ? 'Make it private' : 'Show it to friends'} note="It counts toward your streak either way"
             onPress={() => attempt(() => api.updatePost(post.id, { visibility: other }), other === 'private' ? 'Only you can see it now.' : 'Your friends can see it now.', () => {
               patchPost(post.id, (p) => ({ ...p, visibility: other }));
               refresh('posts');
@@ -59,8 +55,8 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
       )}
       {step === 'delete' && (
         <View style={{ padding: space.l, gap: space.m }}>
-          <T>The video is gone for good and the workout stops counting toward your week.</T>
-          <Button kind="danger" title="Delete workout" onPress={() => attempt(() => api.deletePost(post), 'Workout deleted.', gone)} />
+          <T>The video is gone for good and the post stops counting toward your streak.</T>
+          <Button kind="danger" title="Delete post" onPress={() => attempt(() => api.deletePost(post), 'Post deleted.', gone)} />
         </View>
       )}
       {step === 'report' && <ReportReasons target={{ post_id: post.id }} onDone={gone} />}
@@ -74,28 +70,6 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
         </View>
       )}
     </Sheet>
-  );
-}
-
-function PickChat({ post, onDone }: { post: Post; onDone(): void }) {
-  const chats = useChats().data ?? [];
-  return (
-    <ScrollView>
-      {chats.map((c) => (
-        <Row key={c.id} icon="chat" title={c.name} note={c.members.map((m) => m.name).join(', ')}
-          onPress={() => attempt(() => api.sendMessage(c.id, '', post.id), `Sent to ${c.name}.`, () => {
-            refresh('chats', 'messages');
-            onDone();
-          })} />
-      ))}
-      <View style={{ padding: space.l, gap: space.m }}>
-        <T kind="small">{chats.length ? `Only ${post.name}'s own friends can open it.` : 'You are not in a chat yet.'}</T>
-        <Button small kind="quiet" title={chats.length ? 'All chats' : 'Start a chat'} onPress={() => {
-          onDone();
-          router.push('/chats');
-        }} />
-      </View>
-    </ScrollView>
   );
 }
 

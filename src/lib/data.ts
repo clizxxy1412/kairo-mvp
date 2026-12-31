@@ -2,7 +2,7 @@ import { QueryClient, useInfiniteQuery, useQuery, type InfiniteData } from '@tan
 import { api } from './api';
 import { today } from './dates';
 import { unpack } from './pack';
-import { consistencyOf, streakOf, weekOf } from './stats';
+import { longestOf, streakOf, weekOf } from './stats';
 import { PAGE, type Member, type Post } from './types';
 
 export const queries = new QueryClient({
@@ -69,5 +69,5 @@ export const refresh = (...keys: string[]) => keys.forEach((k) => queries.invali
 
 export function summary(m: Member) {
   const day = today();
-  return { week: weekOf(m, day, day), streak: streakOf(m, day), consistency: consistencyOf(m, day) };
+  return { week: weekOf(m, day), streak: streakOf(m, day), longest: longestOf(m) };
 }

@@ -5,9 +5,9 @@ import { StyleSheet } from 'react-native';
 import { toBase64 } from '@/lib/bytes';
 import { FPS, type Frame } from '@/lib/pack';
 
-export type FlipbookProps = { frames: Frame[]; playing: boolean; onFrame?(index: number): void };
+export type FlipbookProps = { frames: Frame[]; playing: boolean; onFrame?(index: number): void; fit?: 'cover' | 'contain' };
 
-export function Flipbook({ frames, playing, onFrame }: FlipbookProps) {
+export function Flipbook({ frames, playing, onFrame, fit = 'cover' }: FlipbookProps) {
   const uris = useMemo(() => frames.map((f) => `data:image/jpeg;base64,${toBase64(f.jpeg)}`), [frames]);
   const [index, setIndex] = useState(0);
 
@@ -18,5 +18,5 @@ export function Flipbook({ frames, playing, onFrame }: FlipbookProps) {
   }, [playing, uris]);
   useEffect(() => onFrame?.(index), [index]);
 
-  return <Image source={{ uri: uris[index] }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory" />;
+  return <Image source={{ uri: uris[index] }} style={StyleSheet.absoluteFill} contentFit={fit} cachePolicy="memory" />;
 }

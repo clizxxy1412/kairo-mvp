@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { today } from './dates';
 import { PAGE, type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
@@ -59,13 +58,17 @@ export function supabaseApi(url: string, key: string): Api {
   const cards = () => db.from('post_cards').select('*').order('created_at', { ascending: false });
 
   // The site can go live before the database is updated, so newer features ask first.
-  let isUpdated = false;
-  async function updated() {
-    if (isUpdated) return true;
+  let version = 0;
+  async function has(wanted: number) {
+    if (version >= wanted) return true;
     const r = await db.rpc('schema_version');
     if (r.error && r.error.code !== 'PGRST202') throw explain(r.error);
-    return (isUpdated = (r.data ?? 0) >= 1);
+    return (version = r.data ?? 0) >= wanted;
   }
+
+  const updated = () => has(1);
+  /** Until version 3 a post had to say what it was about, in 24 characters. */
+  const focusText = async (text: string) => ((await has(3)) ? text : text.slice(0, 24).trim() || 'Check-in');
 
   // A Blob on web, raw bytes in the app: what each platform's fetch handles well.
   const file = (bytes: Uint8Array, type: string) =>
@@ -113,11 +116,7 @@ export function supabaseApi(url: string, key: string): Api {
     updated,
 
     async me() {
-      const [profile, splits] = await Promise.all([
-        db.from('profiles').select(PROFILE).eq('id', my()).maybeSingle(),
-        db.from('splits').select('effective_from').eq('user_id', my()).limit(1),
-      ]);
-      return { profile: ok(profile) as Profile | null, hasSplit: (ok(splits) ?? []).length > 0 };
+      return { profile: ok(await db.from('profiles').select(PROFILE).eq('id', my()).maybeSingle()) as Profile | null };
     },
     async usernameStatus(wanted) {
       const r = await db.rpc('username_status', { wanted });
@@ -139,15 +138,12 @@ export function supabaseApi(url: string, key: string): Api {
       if (old) await avatars.remove([old]);
     },
     avatarUrl: (path) => (path ? avatars.getPublicUrl(path).data.publicUrl : null),
-    async saveSplit(days) {
-      return ok(await db.rpc('save_split', { new_days: days, today: today() }));
-    },
 
     async crew() {
       return (ok(await db.rpc('crew')) ?? []) as Member[];
     },
     async feed(before) {
-      let q = cards().eq('visibility', 'friends').limit(PAGE);
+      let q = cards().eq('visibility', 'friends').neq('user_id', my()).limit(PAGE);
       if (before) q = q.lt('created_at', before);
       return withLinks(ok(await q) ?? []);
     },
@@ -161,6 +157,7 @@ export function supabaseApi(url: string, key: string): Api {
       return (await withLinks(ok(await cards().eq('id', id)) ?? []))[0] ?? null;
     },
     async createPost({ media: bytes, cover, ...row }) {
+      const workout = await focusText(row.workout);
       const id = uuid();
       const cover_path = `${my()}/${id}.jpg`;
       const photo = row.kind === 'photo';
@@ -169,7 +166,7 @@ export function supabaseApi(url: string, key: string): Api {
         media.upload(path, file(b, type), { contentType: type, cacheControl: '31536000' });
       if (!photo) ok(await up(media_path, bytes, 'application/octet-stream'));
       ok(await up(cover_path, photo ? bytes : cover, 'image/jpeg'));
-      const saved = await db.from('posts').insert({ id, user_id: my(), media_path, cover_path, ...row });
+      const saved = await db.from('posts').insert({ id, user_id: my(), media_path, cover_path, ...row, workout });
       if (saved.error) await media.remove([...new Set([media_path, cover_path])]);
       ok(saved);
     },
@@ -206,9 +203,9 @@ export function supabaseApi(url: string, key: string): Api {
     async deleteComment(id) {
       ok(await db.from('comments').delete().eq('id', id));
     },
-    async setLive(workout) {
+    async setLive(focus) {
       ok(await db.from('live_sessions').delete().eq('user_id', my()));
-      if (workout) ok(await db.from('live_sessions').insert({ user_id: my(), workout }));
+      if (focus !== null) ok(await db.from('live_sessions').insert({ user_id: my(), workout: await focusText(focus) }));
     },
 
     async chats() {

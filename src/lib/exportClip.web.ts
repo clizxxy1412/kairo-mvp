@@ -59,7 +59,7 @@ export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Expor
   images.forEach((i) => i.close());
 
   const plain = type.split(';')[0];
-  const file = new File(parts, `${APP_NAME.toLowerCase()}-${info.workout.toLowerCase().replace(/\W+/g, '-')}.${plain.split('/')[1]}`, { type: plain });
+  const file = new File(parts, `${[APP_NAME, ...info.workout.split(/\W+/)].filter(Boolean).join('-').toLowerCase()}.${plain.split('/')[1]}`, { type: plain });
   return {
     file,
     async share() {

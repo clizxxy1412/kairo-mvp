@@ -31,7 +31,6 @@ export default function Settings() {
       <Header title="Settings" left={<IconButton name="back" label="Back" onPress={goBack} />} />
       <ScrollView>
         <Row icon="edit" title="Edit profile" onPress={() => router.push('/edit-profile')} />
-        <Row icon="calendar" title="Your split" onPress={() => router.push('/split')} />
         <Row icon="block" title="Blocked people" onPress={() => open('blocked')} />
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
         <Row icon="document" title="Privacy policy" onPress={() => router.push('/legal/privacy')} />

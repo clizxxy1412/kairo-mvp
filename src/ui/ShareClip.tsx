@@ -25,7 +25,7 @@ export function ShareClip({ post, frames, onClose }: { post: Post; frames: Frame
   return (
     <Sheet open onClose={onClose} title="Save or share video">
       <View style={{ padding: space.l, gap: space.l }}>
-        <T>A video of this workout with the timer on it, ready for TikTok or Instagram.</T>
+        <T>A video of this with the timer on it, ready for TikTok or Instagram.</T>
         {clip ? <Button title="Save or share" icon="download" onPress={() => clip.share().then(onClose, toast)} /> : (
           <View style={{ height: 52, flexDirection: 'row', gap: space.m, alignItems: 'center', justifyContent: 'center' }}>
             <ActivityIndicator color={color.textSecondary} /><T>Making your video, about 10 seconds</T>

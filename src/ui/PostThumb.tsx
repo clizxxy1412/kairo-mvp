@@ -2,20 +2,21 @@ import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { length } from '@/lib/dates';
 import type { Post } from '@/lib/types';
-import { Icon, Shade, T, WorkoutPill } from './kit';
+import { Icon, Shade, T, FocusPill } from './kit';
+import { titleOf } from './PostSheets';
 import { color, space } from './theme';
 
 /** One workout in a three-column grid. */
 export function PostThumb({ post, onPress }: { post: Post; onPress(): void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${post.workout} by ${post.name}, ${post.local_date}`} onPress={onPress} style={s.cell}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(post)} by ${post.name}, ${post.local_date}`} onPress={onPress} style={s.cell}>
       <View style={s.picture}>
         <Image source={{ uri: post.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
         <Shade style={s.shade} />
         {post.visibility === 'private' && <View style={s.lock}><Icon name="lock" size={15} tint={color.onMedia} /></View>}
         <View style={s.info}>
           {post.kind === 'timelapse' && <T kind="small" style={{ marginLeft: space.xs }} tint={color.onMedia}>{length(post.duration_s)}</T>}
-          <WorkoutPill small workout={post.workout} />
+          <FocusPill small focus={post.workout} />
         </View>
       </View>
     </Pressable>

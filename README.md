@@ -2,7 +2,7 @@
 
 Repeat was called Kairo until version 2. The repository, the web address, the store identifiers and the `KAIRO_*` settings keep the old name on purpose, because changing them would break what people already have.
 
-Film a timelapse of your workout, post it to your friends, and keep the weekly split you committed to.
+Film a timelapse of your workout, post it to your friends, and keep your streak going.
 
 One codebase (Expo and React Native, TypeScript) makes the website and the iPhone and Android apps. Supabase holds accounts, data and videos.
 
@@ -16,7 +16,7 @@ One codebase (Expo and React Native, TypeScript) makes the website and the iPhon
 | Command | What it does |
 | --- | --- |
 | `npm run build:web` | Builds the website into `dist/`. Upload that folder to the host. Add `-- --demo` for the demo version. |
-| `npm test` | Checks the streak, consistency and clip code |
+| `npm test` | Checks the streak, ranking and clip code |
 | `npm run typecheck` | Checks types |
 
 `tests/backend.test.ts` checks the privacy rules against a throwaway Supabase project. Do not point it at the real one: it creates accounts.
@@ -43,11 +43,14 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Name** (`src/lib/brand.json`): the app's name, in one place. The website build and `app.config.ts` read it too.
 - **Design** (`src/ui/theme.ts`): every colour, size, corner and duration. Screens use these names and a test refuses raw values. Gold is never used for text.
 - **Logo and icon** (`src/ui/Logo.tsx`, `scripts/icon.html`): traced from the team's 1024px logo, the only original. Icons come from Lucide through `scripts/icons.mjs`.
+- **Opening** (`src/ui/Launch.tsx`): the plate and fork in `public/index.html` and `assets/splash-icon.png` is 100 points wide, the same as the first frame of the animation. Change them together.
 - **Usernames**: the database allows lowercase only and refuses a name that is taken, even when two people send it at once. Reserved names are in `private.reserved_usernames`.
 - **Clips** (`src/lib/pack.ts`): a timelapse is 60 to 120 JPEG frames in one file, whatever the length of the workout. A clip is about 2 to 5 MB.
-- **Week and streak** (`src/lib/stats.ts`): any training day counts toward the week, so a missed day can be made up. A streak only ends when a week falls short of its target. Split changes start the next day.
+- **Week and streak** (`src/lib/stats.ts`): a day counts once it has a post, private ones too. A streak is the number of days in a row, and today only breaks it once it is over.
 - **Privacy** (`supabase/schema.sql`): the database itself decides who sees what. Posts and their files are readable by the owner and accepted friends only. A private workout still counts as a day trained.
-- **Ranking** (`src/lib/stats.ts`): the crew is ordered by the share of their own split each person has done this week.
+- **Ranking** (`src/lib/stats.ts`): the crew is ordered by days with a post this week.
+- **Weekly splits** left the app in version 2. The `splits` table and `save_split` stay in the database so nobody's history is lost.
+- **Focus**: `posts.workout` holds the optional answer to "What's your focus?".
 - **Group chats**: anyone in a chat can add their own friends. Sharing a workout never widens who can open it.
 - **New database features** stay hidden in the app until `schema_version()` in the database says they are there, so the site can go live first.
 - **Reports** arrive in the `reports` table in Supabase.

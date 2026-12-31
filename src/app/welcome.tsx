@@ -3,19 +3,9 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { addDays, mondayOf, today } from '@/lib/dates';
-import { weekOf } from '@/lib/stats';
-import { Barbell } from '@/ui/Barbell';
 import { Logo } from '@/ui/Logo';
 import { Button, Field, T, toast } from '@/ui/kit';
 import { space } from '@/ui/theme';
-
-const monday = mondayOf(today());
-const sample = weekOf(
-  { splits: [{ from: monday, days: ['Push', 'Pull', 'Legs', null, 'Shoulders', null, null] }], trained: [0, 1, 2].map((n) => addDays(monday, n)) },
-  monday,
-  monday,
-);
 
 export default function Welcome() {
   const { top, bottom } = useSafeAreaInsets();
@@ -39,11 +29,8 @@ export default function Welcome() {
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingTop: top + space.xxxl, paddingBottom: bottom + space.xl, paddingHorizontal: space.xl, gap: space.xl }}>
       <View style={{ flex: 1, justifyContent: 'center', gap: space.xl, minHeight: 250 }}>
-        <View style={{ marginLeft: -space.xl }}>
-          <Barbell week={sample} height={128} slam />
-        </View>
         <Logo width={240} />
-        <T style={{ maxWidth: 320 }}>Pick your training days. Film the work. Your friends see whether you showed up.</T>
+        <T style={{ maxWidth: 320 }}>Film your day. Your friends see that you showed up, and nobody else does. Do it again tomorrow.</T>
       </View>
       {api.demo ? (
         <View style={{ gap: space.s }}>
