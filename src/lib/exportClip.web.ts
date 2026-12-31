@@ -4,15 +4,20 @@ import { color, font } from '@/ui/theme';
 import { APP_NAME } from './brand';
 import { clock } from './dates';
 import type { ClipInfo, Exported } from './exportClip';
+import { isTrack } from './music';
+import { soundTrack } from './player.web';
 import { FPS, type Frame } from './pack';
 
 const TYPES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
-const pickType = () => (typeof MediaRecorder === 'undefined' ? undefined : TYPES.find((t) => MediaRecorder.isTypeSupported(t)));
+const WITH_SOUND = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm'];
+const pickType = (types = TYPES) => (typeof MediaRecorder === 'undefined' ? undefined : types.find((t) => MediaRecorder.isTypeSupported(t)));
 
 export const canExport = () => !!pickType() && 'captureStream' in HTMLCanvasElement.prototype;
 
 export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Exported> {
-  const type = pickType();
+  // A video without its music beats no video, so a sound problem is not fatal.
+  const sound = info.music && isTrack(info.music.track) && pickType(WITH_SOUND) ? await soundTrack(info.music).catch(() => null) : null;
+  const type = pickType(sound ? WITH_SOUND : TYPES);
   if (!type) throw new Error('This browser cannot save videos');
   const images = await Promise.all(frames.map((f) => createImageBitmap(new Blob([f.jpeg as BlobPart], { type: 'image/jpeg' }))));
   const c = document.createElement('canvas');
@@ -37,11 +42,12 @@ export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Expor
   };
   draw(0);
 
-  const recorder = new MediaRecorder(c.captureStream(30), { mimeType: type, videoBitsPerSecond: 5_000_000 });
+  const recorder = new MediaRecorder(new MediaStream([...c.captureStream(30).getVideoTracks(), ...(sound?.tracks ?? [])]), { mimeType: type, videoBitsPerSecond: 5_000_000 });
   const parts: Blob[] = [];
   recorder.ondataavailable = (e) => parts.push(e.data);
   const stopped = new Promise((r) => (recorder.onstop = r));
   recorder.start();
+  const silence = sound?.start();
   // Short clips loop until the video is at least 4 seconds long.
   const total = Math.max(1, Math.ceil((4 * FPS) / images.length)) * images.length;
   await new Promise<void>((done) => {
@@ -55,6 +61,7 @@ export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Expor
     }, 1000 / 30);
   });
   recorder.stop();
+  silence?.();
   await stopped;
   images.forEach((i) => i.close());
 

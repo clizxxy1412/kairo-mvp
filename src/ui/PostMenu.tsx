@@ -55,7 +55,7 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
       )}
       {step === 'delete' && (
         <View style={{ padding: space.l, gap: space.m }}>
-          <T>The video is gone for good and the post stops counting toward your streak.</T>
+          <T>{post.daily ? 'The video and the clips in it are gone for good, and stop counting toward your streak.' : 'The video is gone for good and the post stops counting toward your streak.'}</T>
           <Button kind="danger" title="Delete post" onPress={() => attempt(() => api.deletePost(post), 'Post deleted.', gone)} />
         </View>
       )}

@@ -14,7 +14,7 @@ import { color, space } from './theme';
 export type PostSheet = 'comments' | 'menu' | 'share' | null;
 
 /** What a post is called when it is read out. The focus text is optional. */
-export const titleOf = (post: Post) => post.workout || (post.kind === 'photo' ? 'Photo' : 'Video');
+export const titleOf = (post: Post) => post.workout || (post.daily ? 'Daily video' : post.kind === 'photo' ? 'Photo' : 'Video');
 
 export const giveProp = (post: Post, on: boolean) => {
   if (on) buzz();
@@ -28,7 +28,7 @@ export const PostSheets = ({ post, sheet, onClose, onGone }: { post: Post; sheet
     <ShareSheet post={post} open={sheet === 'share'} onClose={onClose} />
     <PostMenu post={post} open={sheet === 'menu'} onClose={onClose} onGone={() => {
       patchPost(post.id, () => null);
-      refresh('posts', 'crew');
+      refresh('posts', 'crew', 'clips', 'streak');
       onGone?.();
     }} />
   </>

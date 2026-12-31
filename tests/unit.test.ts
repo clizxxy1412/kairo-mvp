@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { clipsOn, combine, DAILY_FRAMES, focusOf, openDays, type Part } from '../src/lib/daily.ts';
 import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/dates.ts';
 import { Lapse, pack, unpack } from '../src/lib/pack.ts';
 import { longestOf, rank, streakOf, weekOf } from '../src/lib/stats.ts';
@@ -39,6 +40,46 @@ test('pack round trip', () => {
   const back = unpack(pack(frames).buffer as ArrayBuffer);
   assert.deepEqual(back.map((f) => [f.t, [...f.jpeg]]), [[0, [1, 2, 3]], [60, [9]]]);
   assert.throws(() => unpack(new ArrayBuffer(20)));
+});
+
+const part = (n: number, duration_s: number, kind: Part['kind'] = 'timelapse'): Part => ({
+  kind, duration_s, frames: Array.from({ length: n }, (_, i) => ({ t: n > 1 ? (i * duration_s) / (n - 1) : 0, jpeg: new Uint8Array([n, i]) })),
+});
+
+test('a day of clips becomes one short video, in order, with the clock running on', () => {
+  assert.deepEqual(combine([]), []);
+  // A single clip is left as it was filmed.
+  const one = part(100, 600);
+  assert.deepEqual(combine([one]), one.frames);
+  for (const n of [2, 3, 9, 20]) {
+    const frames = combine(Array.from({ length: n }, () => part(120, 1800)));
+    assert.ok(frames.length <= Math.max(DAILY_FRAMES, n * 6), `${n} clips gave ${frames.length}`);
+    assert.ok(frames.every((f, i) => !i || f.t >= frames[i - 1].t));
+    assert.equal(frames.at(-1)!.t, n * 1800);
+  }
+  const mixed = combine([part(60, 300), part(1, 0, 'photo'), part(80, 900)]);
+  assert.deepEqual(mixed.filter((f) => f.hold).map((f) => f.t), [300]);
+  assert.deepEqual([mixed[0].t, mixed.at(-1)!.t], [0, 1200]);
+  // The same clips always give the same video.
+  assert.deepEqual(pack(mixed), pack(combine([part(60, 300), part(1, 0, 'photo'), part(80, 900)])));
+});
+
+test('a held photo is stored once and played for its whole time', () => {
+  const back = unpack(pack([{ t: 0, jpeg: new Uint8Array([1]) }, { t: 5, jpeg: new Uint8Array([2]), hold: 3 }]).buffer as ArrayBuffer);
+  assert.deepEqual(back.map((f) => [f.t, f.jpeg[0]]), [[0, 1], [5, 2], [5, 2], [5, 2]]);
+});
+
+test('days, clips and focus words', () => {
+  const c = (local_date: string, recorded_at: string, state = 'new', focus = '', place: number | null = null) => ({ local_date, recorded_at, state, focus, place });
+  const clips = [c('2026-12-31', '2027-01-01T05:50:00Z'), c('2026-12-31', '2026-12-31T15:00:00Z'), c('2027-01-01', '2027-01-01T06:10:00Z'), c('2026-12-29', '2026-12-29T15:00:00Z', 'posted'), c('2026-12-28', '2026-12-28T15:00:00Z', 'left_out')];
+  // A clip that ran past midnight stays with the day it began.
+  assert.deepEqual(clipsOn(clips, '2026-12-31').map((x) => x.recorded_at), ['2026-12-31T15:00:00Z', '2027-01-01T05:50:00Z']);
+  const placed = [{ ...clips[1], place: 2 }, { ...clips[0], place: 1 }, c('2026-12-31', '2026-12-31T20:00:00Z')];
+  assert.deepEqual(clipsOn(placed, '2026-12-31').map((x) => x.place), [1, 2, null]);
+  assert.deepEqual(openDays(clips, '2027-01-01'), ['2026-12-31']);
+  assert.deepEqual(openDays([], '2027-01-01'), []);
+  assert.equal(focusOf(['legs', ' Legs', '', 'meal prep'].map((focus) => ({ focus }))), 'legs, meal prep');
+  assert.ok(focusOf(Array.from({ length: 9 }, (_, i) => ({ focus: `something long ${i}` }))).length <= 60);
 });
 
 test('a two hour workout stays within 120 evenly spaced frames', () => {

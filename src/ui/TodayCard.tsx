@@ -1,43 +1,86 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { summary, useMember, usePostsBy } from '@/lib/data';
-import { today } from '@/lib/dates';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { clipsOn, openDays } from '@/lib/daily';
+import { summary, useClips, useMember, useStreak } from '@/lib/data';
+import { addDays, DAY_NAMES, type Day, today, weekday } from '@/lib/dates';
 import { useMe } from '@/lib/session';
+import type { Clip } from '@/lib/types';
 import { Button, Icon, T } from './kit';
-import { titleOf } from './PostSheets';
+import { StreakSheet } from './StreakSheet';
 import { card, color, radius, space } from './theme';
 
-const SHOWN = 3;
+export const openDay = (day: Day) => router.push({ pathname: '/day/[date]', params: { date: day } });
+export const nameOfDay = (day: Day) => (day === today() ? 'Today' : day === addDays(today(), -1) ? 'Yesterday' : DAY_NAMES[weekday(day)]);
 
 /** Your day so far, your streak, and the way to start filming. */
 export function TodayCard() {
-  const me = useMe();
-  const member = useMember(me.id);
-  const posts = (usePostsBy(me.id).data ?? []).filter((p) => p.local_date === today());
-  const streak = member ? summary(member).streak : 0;
+  const member = useMember(useMe().id);
+  const streak = useStreak();
+  const all = useClips().data ?? [];
+  const [open, setOpen] = useState(false);
+  const clips = clipsOn(all, today());
+  const fresh = clips.filter((c) => c.state === 'new').length;
+  const posted = clips.some((c) => c.state === 'posted');
+  const waiting = all.filter((c) => c.waiting).length;
+  const current = streak?.current ?? (member ? summary(member).streak : 0);
+  const line = streak?.repair && streak.repairs_left ? 'Repair your streak' : current ? `${current} day streak` : streak?.longest ? `Longest streak ${streak.longest}` : 'Start a streak';
+
   return (
-    <View style={[card, s.card]}>
-      <View style={{ flex: 1 }}>
-        <T kind="heading" accessibilityRole="header">Today</T>
-        <T kind="small">{streak ? `${streak} day streak` : 'Start a streak'}</T>
+    <View style={{ marginHorizontal: space.l, gap: space.s }}>
+      <View style={[card, { padding: space.l, gap: space.m }]}>
+        <View style={s.line}>
+          <View style={{ flex: 1 }}>
+            <T kind="heading" accessibilityRole="header">Today</T>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${line}. About your streak`} disabled={!streak} hitSlop={space.m} onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
+              <Icon name={streak?.repair && streak.repairs_left ? 'repair' : 'flame'} size={16} />
+              <T kind="small">{line}</T>
+            </Pressable>
+          </View>
+          <Button small title="Record" icon="camera" onPress={() => router.push('/record')} />
+        </View>
+        {clips.length > 0 && (
+          <>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.s }}>
+              {clips.map((c) => <ClipThumb key={c.id} clip={c} onPress={() => openDay(today())} />)}
+            </ScrollView>
+            <Button small kind="quiet" title={fresh && posted ? `Add ${fresh} to today's video` : posted ? 'See today\'s video' : 'Review and post'} onPress={() => openDay(today())} />
+          </>
+        )}
+        {waiting > 0 && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+            <Icon name="cloud" size={16} />
+            <T kind="small" style={{ flex: 1 }}>{waiting === 1 ? '1 clip is' : `${waiting} clips are`} saved on this phone, waiting to upload</T>
+          </View>
+        )}
       </View>
-      <View style={{ flexDirection: 'row', gap: space.xs }}>
-        {posts.slice(0, SHOWN).map((p, i) => (
-          <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`Your ${titleOf(p)} from today`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id } })} style={s.thumb}>
-            <Image source={{ uri: p.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />
-            {i === SHOWN - 1 && posts.length > SHOWN && <View style={s.more}><T kind="tiny" tint={color.onMedia}>+{posts.length - SHOWN}</T></View>}
-            {p.visibility === 'private' && !(i === SHOWN - 1 && posts.length > SHOWN) && <View style={s.more}><Icon name="lock" size={14} tint={color.onMedia} /></View>}
-          </Pressable>
-        ))}
-      </View>
-      <Button small title="Record" icon="camera" onPress={() => router.push('/record')} />
+      {openDays(all, today()).slice(0, 3).map((day) => (
+        <Pressable key={day} accessibilityRole="button" onPress={() => openDay(day)} style={[card, s.line, { padding: space.m, paddingLeft: space.l }]}>
+          <View style={{ flex: 1 }}>
+            <T kind="strong">{nameOfDay(day)}'s video is ready</T>
+            <T kind="small">Only you can see it until you post it</T>
+          </View>
+          <Icon name="next" size={20} />
+        </Pressable>
+      ))}
+      <StreakSheet open={open} onClose={() => setOpen(false)} />
     </View>
   );
 }
 
+export function ClipThumb({ clip, label, picked, faded, onPress }: { clip: Clip; label?: string; picked?: boolean; faded?: boolean; onPress(): void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label ?? `Clip${clip.focus ? `: ${clip.focus}` : ''}`} accessibilityState={{ selected: !!picked }} onPress={onPress} style={[s.thumb, picked && s.picked, faded && { opacity: 0.4 }]}>
+      {!!clip.coverUrl && <Image source={{ uri: clip.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />}
+      {clip.waiting && <View style={s.badge}><Icon name="cloud" size={12} tint={color.onMedia} /></View>}
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
-  card: { marginHorizontal: space.l, padding: space.m, paddingLeft: space.l, flexDirection: 'row', alignItems: 'center', gap: space.m },
-  thumb: { width: 30, height: 44, borderRadius: radius.small, overflow: 'hidden', backgroundColor: color.accentSoft },
-  more: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: color.scrim },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.m },
+  thumb: { width: 54, height: 80, borderRadius: radius.small, overflow: 'hidden', backgroundColor: color.accentSoft },
+  picked: { borderWidth: 3, borderColor: color.textPrimary },
+  badge: { position: 'absolute', right: space.xs, bottom: space.xs, padding: space.xs, borderRadius: radius.round, backgroundColor: color.onMediaFill },
 });

@@ -46,7 +46,11 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Opening** (`src/ui/Launch.tsx`): the plate and fork in `public/index.html` and `assets/splash-icon.png` is 100 points wide, the same as the first frame of the animation. Change them together.
 - **Usernames**: the database allows lowercase only and refuses a name that is taken, even when two people send it at once. Reserved names are in `private.reserved_usernames`.
 - **Clips** (`src/lib/pack.ts`): a timelapse is 60 to 120 JPEG frames in one file, whatever the length of the workout. A clip is about 2 to 5 MB.
-- **Week and streak** (`src/lib/stats.ts`): a day counts once it has a post, private ones too. A streak is the number of days in a row, and today only breaks it once it is over.
+- **Clips through the day** (`src/lib/outbox.ts`): a clip is written to the phone when filming stops, then uploaded, and leaves the phone only once the server has it. Its id is made on the phone, so sending it twice stores it once.
+- **The daily video** (`src/lib/daily.ts`, `src/lib/postDay.ts`): the phone joins a day's clips into one file of at most about 180 frames. `post_daily` in the database is the only way to post one, and a unique index allows one per person per day. A clip belongs to the day filming started, on the phone's calendar at that moment.
+- **Posting by itself** is off until someone turns it on in settings. It happens the next time the app opens after the day ends, because there is no server job.
+- **Music** (`src/lib/music.ts`): screens only use the `MusicLibrary` interface. The starter tracks are computed from scratch by `scripts/music.py`, so the team owns them.
+- **Week and streak** (`private.runs_of` in `supabase/migrations/20261231030000_daily_video.sql`): the database counts days in a row in each person's own time zone. Any clip counts, private ones too. One repair a month is free. `src/lib/stats.ts` does the same for the demo.
 - **Privacy** (`supabase/schema.sql`): the database itself decides who sees what. Posts and their files are readable by the owner and accepted friends only. A private workout still counts as a day trained.
 - **Ranking** (`src/lib/stats.ts`): the crew is ordered by days with a post this week.
 - **Weekly splits** left the app in version 2. The `splits` table and `save_split` stay in the database so nobody's history is lost.

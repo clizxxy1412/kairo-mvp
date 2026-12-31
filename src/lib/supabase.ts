@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { PAGE, type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type UsernameStatus } from './types';
+import { PAGE, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -67,6 +67,12 @@ export function supabaseApi(url: string, key: string): Api {
   }
 
   const updated = () => has(1);
+  const CLIP = 'id, kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, state, place';
+  /** Uploads a file that may already be there from an earlier try. */
+  async function upOnce(path: string, bytes: Uint8Array, type: string) {
+    const r = await media.upload(path, file(bytes, type), { contentType: type, cacheControl: '31536000' });
+    if (r.error && !/exists|duplicate/i.test(r.error.message)) ok(r);
+  }
   /** Until version 3 a post had to say what it was about, in 24 characters. */
   const focusText = async (text: string) => ((await has(3)) ? text : text.slice(0, 24).trim() || 'Check-in');
 
@@ -113,6 +119,7 @@ export function supabaseApi(url: string, key: string): Api {
       await db.auth.signOut({ scope: 'local' });
     },
 
+    userId: () => uid,
     updated,
 
     async me() {
@@ -170,11 +177,78 @@ export function supabaseApi(url: string, key: string): Api {
       if (saved.error) await media.remove([...new Set([media_path, cover_path])]);
       ok(saved);
     },
+    hasDaily: () => has(4),
+    async clips() {
+      const since = new Date(Date.now() - 31 * 86400e3).toISOString();
+      const rows = (ok(await db.from('clips').select(CLIP).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as Omit<Clip, 'coverUrl'>[];
+      // Only days that can still be opened need pictures.
+      const recent = new Date(Date.now() - 3 * 86400e3).toISOString();
+      const open = new Set(rows.filter((c) => c.state === 'new' || c.recorded_at > recent).map((c) => c.local_date));
+      await sign(rows.flatMap((c) => (open.has(c.local_date) ? c.cover_path : [])));
+      return rows.map((c) => ({ ...c, coverUrl: links.get(c.cover_path)?.url ?? '' }));
+    },
+    async saveClip({ id, kind, media: bytes, cover, focus, duration_s, local_date, recorded_at }) {
+      if (!(await has(4))) throw new Error('Clips can be uploaded once the server is updated.');
+      const cover_path = `${my()}/${id}.jpg`;
+      const media_path = kind === 'photo' ? cover_path : `${my()}/${id}.ktl`;
+      if (kind !== 'photo') await upOnce(media_path, bytes, 'application/octet-stream');
+      await upOnce(cover_path, kind === 'photo' ? bytes : cover, 'image/jpeg');
+      const r = await db.from('clips').insert({ id, user_id: my(), kind, media_path, cover_path, focus, duration_s, local_date, recorded_at });
+      if (r.error?.code !== '23505') ok(r);
+    },
+    async setFocus(id, focus) {
+      ok(await db.from('clips').update({ focus }).eq('id', id));
+    },
+    async deleteClip(c) {
+      ok(await db.from('clips').delete().eq('id', c.id));
+      await media.remove([...new Set([c.media_path, c.cover_path])]);
+    },
+    async clipUrl(c) {
+      await sign([c.media_path]);
+      const link = links.get(c.media_path)?.url;
+      if (!link) throw new Error('A clip did not load. Try again.');
+      return link;
+    },
+    async dailyOn(day) {
+      return (await withLinks(ok(await cards().eq('user_id', my()).eq('local_date', day).eq('daily', true)) ?? []))[0] ?? null;
+    },
+    async postDaily(d) {
+      const id = uuid();
+      const files = [`${my()}/${id}.ktl`, `${my()}/${id}.jpg`];
+      await upOnce(files[0], d.media, 'application/octet-stream');
+      await upOnce(files[1], d.cover, 'image/jpeg');
+      const r = await db.rpc('post_daily', {
+        day: d.day, media: files[0], cover: files[1], use_clips: d.use, skip_clips: d.skip, words: d.caption, focus: d.focus,
+        seconds: Math.round(d.duration_s), audience: d.visibility, sound: d.music, seen: d.before?.media_path ?? null,
+      });
+      if (r.error) {
+        // With no answer the post may have been saved, so only clear up after a refusal.
+        if (r.error.code) await media.remove(files);
+        throw explain(r.error);
+      }
+      const unused = r.data.posted ? (d.before ? [d.before.media_path, d.before.cover_path] : []) : files;
+      if (unused.length) await media.remove(unused);
+      return r.data.posted;
+    },
+    async settings() {
+      const row = ok(await db.from('settings').select('time_zone, auto_post_from, auto_audience').eq('user_id', my()).maybeSingle());
+      return (row as Settings | null) ?? { time_zone: '', auto_post_from: null, auto_audience: 'friends' };
+    },
+    async saveSettings(change) {
+      return ok(await db.from('settings').upsert({ user_id: my(), ...change }).select('time_zone, auto_post_from, auto_audience').single()) as Settings;
+    },
+    async streak() {
+      return ok(await db.rpc('my_streak')) as Streak;
+    },
+    async repairStreak() {
+      return ok(await db.rpc('repair_streak')) as Streak;
+    },
     async updatePost(id, change) {
       ok(await db.from('posts').update(change).eq('id', id));
     },
     async deletePost(p) {
-      await media.remove([...new Set([p.media_path, p.cover_path])]);
+      const clips = p.daily ? (ok(await db.from('clips').select('media_path, cover_path').eq('post_id', p.id)) ?? []) : [];
+      await media.remove([...new Set([p, ...clips].flatMap((f) => [f.media_path, f.cover_path]))]);
       ok(await db.from('posts').delete().eq('id', p.id));
     },
     async setProp(post_id, on) {

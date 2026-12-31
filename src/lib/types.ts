@@ -8,6 +8,8 @@ export type Member = {
   trained: Day[];
   live: { workout: string; started_at: string } | null;
   nudged: boolean;
+  /** Counted by the server in that person's time zone. Missing until the database is updated. */
+  streak?: { current: number; longest: number };
 };
 
 export type Post = {
@@ -29,9 +31,65 @@ export type Post = {
   prop_count: number;
   comment_count: number;
   propped: boolean;
+  /** A whole day in one video. There is never more than one per day. */
+  daily?: boolean;
+  music?: Music | null;
   /** Short-lived links to the files above. */
   mediaUrl: string;
   coverUrl: string;
+};
+
+/** start is in seconds, volume from 0 to 1. */
+export type Music = { track: string; start: number; volume: number };
+
+export type NewClip = {
+  /** Made on the phone, so sending a clip twice stores it once. */
+  id: string;
+  kind: Post['kind'];
+  media: Uint8Array;
+  cover: Uint8Array;
+  focus: string;
+  duration_s: number;
+  /** The day filming started, on the phone's own calendar. */
+  local_date: Day;
+  recorded_at: string;
+};
+
+export type Clip = Omit<NewClip, 'media' | 'cover'> & {
+  media_path: string;
+  cover_path: string;
+  state: 'new' | 'posted' | 'left_out';
+  /** Where it is in the daily video, once it is in one. */
+  place: number | null;
+  /** Empty for clips from days that are over and done with. */
+  coverUrl: string;
+  /** Still on this phone, not uploaded yet. */
+  waiting?: boolean;
+};
+
+export type DailyDraft = {
+  day: Day;
+  media: Uint8Array;
+  cover: Uint8Array;
+  use: string[];
+  skip: string[];
+  caption: string;
+  focus: string;
+  duration_s: number;
+  visibility: Post['visibility'];
+  music: Music | null;
+  /** The day's post as this phone last saw it. */
+  before: Post | null;
+};
+
+export type Settings = { time_zone: string; auto_post_from: Day | null; auto_audience: Post['visibility'] };
+
+export type Streak = {
+  current: number;
+  longest: number;
+  /** The missed day a repair would fill, and how long the streak would be then. */
+  repair: { day: Day; days: number } | null;
+  repairs_left: number;
 };
 
 export type Draft = {
@@ -105,6 +163,7 @@ export type Api = {
   changePassword(password: string): Promise<void>;
   deleteAccount(): Promise<void>;
 
+  userId(): string | null;
   /** Whether the database has replies, pins and chats yet. */
   updated(): Promise<boolean>;
 
@@ -123,6 +182,24 @@ export type Api = {
   postsBy(userId: string): Promise<Post[]>;
   post(id: string): Promise<Post | null>;
   createPost(d: Draft): Promise<void>;
+
+  /** Whether the database has clips, daily videos and streaks yet. */
+  hasDaily(): Promise<boolean>;
+  /** Your own clips from the last 30 days. */
+  clips(): Promise<Clip[]>;
+  /** Safe to call again for a clip that may already be there. */
+  saveClip(c: NewClip): Promise<void>;
+  setFocus(clipId: string, focus: string): Promise<void>;
+  deleteClip(c: Clip): Promise<void>;
+  clipUrl(c: Clip): Promise<string>;
+  dailyOn(day: Day): Promise<Post | null>;
+  /** False when the day changed since "before", so nothing was posted. */
+  postDaily(d: DailyDraft): Promise<boolean>;
+  settings(): Promise<Settings>;
+  saveSettings(change: Partial<Settings>): Promise<Settings>;
+  streak(): Promise<Streak>;
+  repairStreak(): Promise<Streak>;
+
   updatePost(id: string, change: { caption?: string; visibility?: Post['visibility'] }): Promise<void>;
   deletePost(p: Post): Promise<void>;
   setProp(postId: string, on: boolean): Promise<void>;
