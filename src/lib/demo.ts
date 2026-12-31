@@ -20,17 +20,19 @@ export function demoApi(): Api {
   let mine: Profile | null = null;
   const start = addDays(mondayOf(now), -35);
 
-  const member = (p: Profile, days: (string | null)[], skip: number[]): Member => {
+  const member = (p: Profile, days: string, skip: number[]): Member => {
     const trained: string[] = [];
     let n = 0;
-    for (let d = start; d <= now; d = addDays(d, 1)) if (days[weekday(d)] && !skip.includes(n++)) trained.push(d);
-    return { profile: p, splits: [{ from: start, days }], trained, live: null, nudged: false };
+    for (let d = start; d <= now; d = addDays(d, 1)) if (days[weekday(d)] === 'x' && !skip.includes(n++)) trained.push(d);
+    return { profile: p, trained, live: null, nudged: false };
   };
   const crew: Member[] = [
-    member(people[0], ['Push', 'Pull', 'Legs', 'Push', 'Pull', 'Legs', null], []),
-    member(people[1], ['Upper', 'Lower', null, 'Upper', 'Lower', null, null], [3, 9]),
-    member(people[2], ['Full body', null, 'Full body', null, 'Full body', null, null], [2, 15, 16]),
+    member(people[0], 'xxxxxxx', []),
+    member(people[1], 'xx-xx--', [3, 9]),
+    member(people[2], 'x-x-x--', [2, 15, 16]),
   ];
+  // Tyler has a post from today.
+  if (!crew[2].trained.includes(now)) crew[2].trained.push(now);
   crew[0].live = { workout: 'Legs', started_at: hoursAgo(0.6) };
   let me: Member | null = null;
   const relations: Record<string, Relation> = {
@@ -103,12 +105,12 @@ export function demoApi(): Api {
     updated: async () => true,
 
     async me() {
-      return { profile: mine, hasSplit: !!me?.splits.length };
+      return { profile: mine };
     },
     usernameStatus: async (name) => (people.some((p) => p.username === name) ? 'taken' : /^(admin|support|repeat|kairo)$/.test(name) ? 'reserved' : 'free'),
     async createProfile(p) {
       mine = { ...person(ME, p.name), username: p.username };
-      me = { profile: mine, splits: [], trained: [], live: null, nudged: false };
+      me = { profile: mine, trained: [], live: null, nudged: false };
     },
     async updateProfile(p) {
       Object.assign(need().mine, p);
@@ -118,15 +120,9 @@ export function demoApi(): Api {
       need().mine.avatar_path = show(jpeg, 'image/jpeg');
     },
     avatarUrl: (path) => path,
-    async saveSplit(days) {
-      const m = need().me;
-      const from = !m.splits.length || m.splits[0].from >= today() ? today() : addDays(today(), 1);
-      m.splits = [...m.splits.filter((s) => s.from < from), { from, days }];
-      return from;
-    },
 
     crew: async () => (me ? structuredClone([me, ...crew.filter((m) => relations[m.profile.id] === 'friends')]) : []),
-    feed: async (before) => (before ? [] : view(posts.filter((p) => p.visibility === 'friends'))),
+    feed: async (before) => (before ? [] : view(posts.filter((p) => p.visibility === 'friends' && p.user_id !== ME))),
     postsOn: async (day) => view(posts.filter((p) => p.visibility === 'friends' && p.local_date === day)),
     postsBy: async (id) => view(posts.filter((p) => p.user_id === id)),
     post: async (id) => view(posts.filter((p) => p.id === id))[0] ?? null,
@@ -167,7 +163,7 @@ export function demoApi(): Api {
       comments = comments.filter((c) => c.id !== id && c.parent_id !== id);
     },
     async setLive(workout) {
-      need().me.live = workout ? { workout, started_at: new Date().toISOString() } : null;
+      need().me.live = workout !== null ? { workout, started_at: new Date().toISOString() } : null;
     },
 
     chats: async () =>
@@ -219,7 +215,7 @@ export function demoApi(): Api {
         relations[id] = 'friends';
         notices = notices.filter((n) => !(n.type === 'request' && n.actor.id === id));
         const p = people.find((x) => x.id === id)!;
-        if (!crew.some((m) => m.profile.id === id)) crew.push(member(p, ['Push', 'Pull', null, 'Legs', null, 'Arms', null], [5]));
+        if (!crew.some((m) => m.profile.id === id)) crew.push(member(p, 'xx-x-x-', [5]));
       } else relations[id] ??= 'requested';
       return relations[id];
     },

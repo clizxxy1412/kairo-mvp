@@ -1,6 +1,6 @@
 import { router, Tabs } from 'expo-router';
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { refresh, useChats, useNotices } from '@/lib/data';
@@ -8,7 +8,10 @@ import { draft } from '@/lib/draft';
 import { pendingInvite } from '@/lib/session';
 import type { IconName } from '@/ui/icons';
 import { Icon, Pop, T, Tag, toast } from '@/ui/kit';
-import { color, font, radius, space } from '@/ui/theme';
+import { useReduceMotion } from '@/ui/motion';
+import { color, font, motion, radius, space } from '@/ui/theme';
+
+const LINE = 32;
 
 const TABS: { name: string; path: '/' | '/crew' | '/inbox' | '/me'; label: string; icon: IconName }[] = [
   { name: 'index', path: '/', label: 'Home', icon: 'home' },
@@ -47,24 +50,36 @@ function Bar({ current }: { current: string }) {
   const unread = useNotices().data?.filter((n) => !n.read).length ?? 0;
   const unreadChat = useChats().data?.reduce((n, c) => n + c.unread, 0) ?? 0;
   const waiting: Record<string, number> = { inbox: unread, crew: unreadChat };
-  const tab = (t: (typeof TABS)[number]) => {
-    const on = current === t.name;
-    return (
-      <Pop key={t.name} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={waiting[t.name] ? `${t.label}, ${waiting[t.name]} new` : t.label} onPress={() => router.navigate(t.path)} style={s.tab}>
-        <Icon name={t.icon} size={26} tint={color.textPrimary} />
-        <T kind="tiny" style={on ? undefined : { fontFamily: font.medium }}>{t.label}</T>
-        {on && <View style={s.current} />}
-        {waiting[t.name] > 0 && <View style={s.badge}><Tag title={waiting[t.name] > 9 ? '9+' : String(waiting[t.name])} /></View>}
-      </Pop>
-    );
-  };
   return (
     <View accessibilityRole="tablist" style={[s.bar, { paddingBottom: bottom }]}>
-      {TABS.slice(0, 2).map(tab)}
-      <Pop accessibilityRole="button" accessibilityLabel="Film a workout" onPress={() => router.push('/record')} style={s.tab}>
-        <View style={s.record}><View style={s.recordHub} /></View>
-      </Pop>
-      {TABS.slice(2).map(tab)}
+      <Indicator at={TABS.findIndex((t) => t.name === current)} />
+      {TABS.map((t) => {
+        const on = current === t.name;
+        return (
+          <Pop key={t.name} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={waiting[t.name] ? `${t.label}, ${waiting[t.name]} new` : t.label} onPress={() => router.navigate(t.path)} style={s.tab}>
+            <Icon name={t.icon} size={26} tint={color.textPrimary} />
+            <T kind="tiny" style={on ? undefined : { fontFamily: font.medium }}>{t.label}</T>
+            {waiting[t.name] > 0 && <View style={s.badge}><Tag title={waiting[t.name] > 9 ? '9+' : String(waiting[t.name])} /></View>}
+          </Pop>
+        );
+      })}
+    </View>
+  );
+}
+
+/** The gold line that slides to the open tab. Its bold label says the same without colour. */
+function Indicator({ at }: { at: number }) {
+  const reduce = useReduceMotion();
+  const [width, setWidth] = useState(0);
+  const x = useRef(new Animated.Value(at)).current;
+  useEffect(() => {
+    if (reduce) x.setValue(at);
+    else Animated.timing(x, { toValue: at, duration: motion.base, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [at, reduce]);
+  const each = width / TABS.length;
+  return (
+    <View style={s.rail} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {width > 0 && <Animated.View testID="indicator" style={[s.current, { left: (each - LINE) / 2, transform: [{ translateX: Animated.multiply(x, each) }] }]} />}
     </View>
   );
 }
@@ -72,8 +87,7 @@ function Bar({ current }: { current: string }) {
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', backgroundColor: color.surface, borderTopWidth: 1, borderTopColor: color.border },
   tab: { flex: 1, minHeight: 56, paddingVertical: space.xs, alignItems: 'center', justifyContent: 'center', gap: space.hair },
-  current: { position: 'absolute', top: -1, width: 32, height: 3, borderRadius: radius.round, backgroundColor: color.accent },
+  rail: { position: 'absolute', top: -1, left: 0, right: 0, height: 3, pointerEvents: 'none' },
+  current: { width: LINE, height: 3, borderRadius: radius.round, backgroundColor: color.accent },
   badge: { position: 'absolute', top: space.xs, left: '58%' },
-  record: { width: 48, height: 48, borderRadius: radius.round, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' },
-  recordHub: { width: 16, height: 16, borderRadius: radius.round, backgroundColor: color.surface },
 });

@@ -3,14 +3,12 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/dates.ts';
 import { Lapse, pack, unpack } from '../src/lib/pack.ts';
-import { consistencyOf, crewTotal, planFor, rank, streakOf, weekOf } from '../src/lib/stats.ts';
+import { longestOf, rank, streakOf, weekOf } from '../src/lib/stats.ts';
 import { threads } from '../src/lib/threads.ts';
 import type { Comment } from '../src/lib/types.ts';
 import { color } from '../src/ui/theme.ts';
-import { cleanDays } from '../src/lib/workouts.ts';
 
 // 2026-12-21 is a Monday.
-const ppl = { from: '2026-12-07', days: ['Push', null, 'Pull', null, 'Legs', null, null] };
 
 test('dates', () => {
   assert.equal(weekday('2026-12-21'), 0);
@@ -20,39 +18,20 @@ test('dates', () => {
   assert.equal(clock(4000), '1:06:40');
 });
 
-test('plan uses the split that applied on that day', () => {
-  const splits = [ppl, { from: '2026-12-22', days: [null, 'Arms', null, null, null, null, null] }];
-  assert.equal(planFor(splits, '2026-12-06'), undefined);
-  assert.equal(planFor(splits, '2026-12-21'), 'Push');
-  assert.equal(planFor(splits, '2026-12-22'), 'Arms');
+test('a week shows which days had a post', () => {
+  const w = weekOf({ trained: ['2026-12-20', '2026-12-21', '2026-12-23', '2026-12-28'] }, '2026-12-24');
+  assert.equal(w.done, 2);
+  assert.deepEqual(w.days.map((d) => d.active), [true, false, true, false, false, false, false]);
 });
 
-test('a missed day can be made up on a rest day', () => {
-  const r = { splits: [ppl], trained: ['2026-12-22', '2026-12-23'] };
-  const w = weekOf(r, '2026-12-23', '2026-12-23');
-  assert.deepEqual([w.target, w.done, w.lost, w.percent], [3, 2, 0, 67]);
-});
-
-test('workouts are lost once too few days remain', () => {
-  const w = weekOf({ splits: [ppl], trained: [] }, '2026-12-26', '2026-12-26');
-  assert.equal(w.lost, 1);
-  assert.equal(weekOf({ splits: [ppl], trained: [] }, '2026-12-07', '2026-12-26').lost, 3);
-});
-
-test('streak runs across full weeks and stops at a short one', () => {
-  const wk = (m: string) => [m, addDays(m, 2), addDays(m, 4)];
-  const full = { splits: [ppl], trained: [...wk('2026-12-07'), ...wk('2026-12-14'), '2026-12-21'] };
-  assert.equal(streakOf(full, '2026-12-22'), 7);
-  assert.equal(streakOf({ ...full, trained: full.trained.filter((d) => d !== '2026-12-16') }, '2026-12-22'), 1);
-  // This week can no longer be saved, so only this week's workouts count.
-  assert.equal(streakOf(full, '2026-12-27'), 1);
-});
-
-test('joining midweek only counts from that day', () => {
-  const r = { splits: [{ ...ppl, from: '2026-12-23' }], trained: ['2026-12-23'] };
-  assert.equal(weekOf(r, '2026-12-23', '2026-12-23').target, 2);
-  assert.equal(consistencyOf(r, '2026-12-23'), 100);
-  assert.equal(consistencyOf({ ...r, trained: [] }, '2026-12-23'), null);
+test('a streak counts days in a row and stays alive until today is over', () => {
+  const trained = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2026-12-20'];
+  assert.equal(streakOf({ trained }, '2027-01-01'), 5);
+  assert.equal(streakOf({ trained }, '2027-01-02'), 5);
+  assert.equal(streakOf({ trained }, '2027-01-03'), 0);
+  assert.equal(streakOf({ trained: [] }, '2027-01-01'), 0);
+  assert.equal(longestOf({ trained: [...trained, '2026-12-30'] }), 5);
+  assert.equal(longestOf({ trained: [] }), 0);
 });
 
 test('pack round trip', () => {
@@ -70,20 +49,15 @@ test('a two hour workout stays within 120 evenly spaced frames', () => {
   assert.equal(gaps.size, 1);
 });
 
-test('ranking goes by share of your own split, and equal shares share a place', () => {
-  const six = { from: '2026-12-07', days: ['A', 'B', 'C', 'D', 'E', 'F', null] };
-  const on = (n: number) => Array.from({ length: n }, (_, i) => addDays('2026-12-21', i));
-  const who = (name: string, split: typeof ppl, days: number) => ({ name, splits: [split], trained: on(days) });
-  const crew = [who('four of six', six, 4), who('none', six, 0), who('three of three', ppl, 3), who('six of six', six, 6)];
-  const rows = rank(crew, '2026-12-26', '2026-12-26');
-  assert.deepEqual(rows.map((r) => [r.m.name, r.place]).sort(), [['four of six', 3], ['none', null], ['six of six', 1], ['three of three', 1]]);
-  assert.deepEqual(crewTotal(rows.map((r) => r.week)), { done: 13, target: 21 });
-  // One person's extra day does not fill in for someone else.
-  assert.deepEqual(crewTotal(rank([who('extra', ppl, 5), who('none', ppl, 0)], '2026-12-26', '2026-12-26').map((r) => r.week)), { done: 3, target: 6 });
+test('ranking goes by active days, and equal weeks share a place', () => {
+  const who = (name: string, days: number) => ({ name, trained: Array.from({ length: days }, (_, i) => addDays('2026-12-21', i)) });
+  const rows = rank([who('none', 0), who('three', 3), who('five', 5), who('also five', 5)], '2026-12-26', '2026-12-26');
+  assert.deepEqual(rows.map((r) => [r.m.name, r.place]), [['five', 1], ['also five', 1], ['three', 3], ['none', null]]);
 });
 
-test('typed splits are tidied', () => {
-  assert.deepEqual(cleanDays([' Chest  and tris ', 'legs', 'Rest', '', '  ', null, 'off']), ['Chest and tris', 'Legs', null, null, null, null, null]);
+test('workout splits are gone from the app', () => {
+  const found = linesOf(files('src')).filter((l) => /\b(splits?|saveSplit|rest day)\b/i.test(l.line) && !/\.split\(|before version 2/.test(l.line));
+  assert.deepEqual(found.map((l) => l.at), []);
 });
 
 test('inbox groups and workout lengths', () => {

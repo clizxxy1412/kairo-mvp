@@ -6,11 +6,11 @@ import { Header, IconButton, T } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { space } from '@/ui/theme';
 
-const UPDATED = 'December 26, 2026';
+const UPDATED = 'December 31, 2026';
 const CONTACT = 'https://github.com/clizxxy1412/kairo-mvp/issues';
 
 const PRIVACY: [string, string][] = [
-    [`What ${APP_NAME} keeps`, 'Your email and password (stored scrambled, so nobody can read it), name, username, bio and profile photo. Your split, the days you trained, and the workouts you post. Your friends, props, comments, nudges, chat messages, and any reports or blocks you make.'],
+    [`What ${APP_NAME} keeps`, 'Your email and password (stored scrambled, so nobody can read it), name, username, bio and profile photo. The days you posted, and the workouts you post. If you set a weekly split before version 2, it is still stored but no longer shown. Your friends, props, comments, nudges, chat messages, and any reports or blocks you make.'],
     ['Who sees it', `Workouts you post to friends are visible to people in your crew. A workout set to Only me stays yours, though your crew can still see that you trained that day. Chat messages are visible to the people in that chat. Anyone signed in can find your name, username, bio and photo, so they can add you. The ${APP_NAME} team can look at stored content when that is needed to fix a problem or handle a report.`],
     [`What ${APP_NAME} does not do`, `No ads, no selling your data, and no tracking you across other apps or sites. The camera is only used while you are on the filming screen, and ${APP_NAME} does not record sound.`],
     ['Cookies and storage', `${APP_NAME} saves your sign-in and any unfinished workout on your own device so they survive a reload. It does not use tracking cookies.`],

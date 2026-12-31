@@ -6,10 +6,11 @@ import { refresh, useChats } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Chat } from '@/lib/types';
-import { Avatar, Button, Empty, Failed, Field, Header, IconButton, Loading, Pop, Sheet, T, Tag, toast } from '@/ui/kit';
+import { ChatAvatar } from '@/ui/ChatAvatar';
+import { Button, Empty, Failed, Field, Header, IconButton, Loading, Pop, Sheet, T, Tag, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
-import { color, space } from '@/ui/theme';
+import { space } from '@/ui/theme';
 
 export default function Chats() {
   const me = useMe();
@@ -50,11 +51,7 @@ export default function Chats() {
         <ScrollView>
           {data.map((c) => (
             <Pop key={c.id} accessibilityRole="link" onPress={() => router.push({ pathname: '/chat/[id]', params: { id: c.id } })} style={s.row}>
-              <View style={{ width: 52, height: 48 }}>
-                {c.members.filter((m) => m.id !== me.id).slice(0, 2).map((m, i) => (
-                  <View key={m.id} style={{ position: 'absolute', left: i * 16, top: i * 12 }}><Avatar person={m} size={36} ring={i ? color.background : undefined} /></View>
-                ))}
-              </View>
+              <ChatAvatar chat={c} />
               <View style={{ flex: 1 }}>
                 <T kind="heading" numberOfLines={1}>{c.name}</T>
                 <T kind={c.unread ? 'strong' : 'body'} numberOfLines={1}>{preview(c)}</T>

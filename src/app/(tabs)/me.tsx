@@ -12,7 +12,7 @@ export default function Me() {
         person={useMe()}
         actions={
           <>
-            <Button small kind="quiet" icon="calendar" title="Edit split" style={{ flex: 1 }} onPress={() => router.push('/split')} />
+            <Button small kind="quiet" icon="edit" title="Edit profile" style={{ flex: 1 }} onPress={() => router.push('/edit-profile')} />
             <Button small kind="quiet" icon="link" title="Invite friends" style={{ flex: 1 }} onPress={invite} />
           </>
         }

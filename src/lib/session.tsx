@@ -32,7 +32,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const status =
     userId === undefined ? 'loading'
     : !userId ? 'out'
-    : data ? (data.profile && data.hasSplit ? 'ready' : 'setup')
+    : data ? (data.profile ? 'ready' : 'setup')
     : error ? 'offline' : 'loading';
   return <Context.Provider value={{ status, me: data?.profile ?? null, problem: error?.message ?? '', retry: refetch }}>{children}</Context.Provider>;
 }

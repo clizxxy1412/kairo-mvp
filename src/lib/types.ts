@@ -1,11 +1,10 @@
 import type { Day } from './dates';
-import type { Split } from './stats';
 
 export type Profile = { id: string; username: string; name: string; bio: string; avatar_path: string | null };
 
 export type Member = {
   profile: Profile;
-  splits: Split[];
+  /** Every day with a post. */
   trained: Day[];
   live: { workout: string; started_at: string } | null;
   nudged: boolean;
@@ -17,6 +16,7 @@ export type Post = {
   kind: 'timelapse' | 'photo';
   media_path: string;
   cover_path: string;
+  /** The answer to "What's your focus?", which may be empty. */
   workout: string;
   caption: string;
   duration_s: number;
@@ -71,7 +71,7 @@ export type Message = {
   chat_id: string;
   user_id: string;
   body: string;
-  /** A workout was attached. It is null when it was deleted or you cannot see it. */
+  /** A post was attached. It is null when it was deleted or you cannot see it. */
   shared: boolean;
   post: Post | null;
   created_at: string;
@@ -108,18 +108,17 @@ export type Api = {
   /** Whether the database has replies, pins and chats yet. */
   updated(): Promise<boolean>;
 
-  me(): Promise<{ profile: Profile | null; hasSplit: boolean }>;
+  me(): Promise<{ profile: Profile | null }>;
   usernameStatus(name: string): Promise<UsernameStatus>;
   createProfile(p: { username: string; name: string }): Promise<void>;
   updateProfile(p: { username: string; name: string; bio: string }): Promise<void>;
   setAvatar(jpeg: Uint8Array): Promise<void>;
   avatarUrl(path: string | null): string | null;
-  /** Resolves to the day the split starts to count. */
-  saveSplit(days: (string | null)[]): Promise<Day>;
 
   crew(): Promise<Member[]>;
+  /** What friends posted, newest first. Never your own. */
   feed(before?: string): Promise<Post[]>;
-  /** Friends' workouts from one day. */
+  /** What you and your friends posted on one day. */
   postsOn(day: Day): Promise<Post[]>;
   postsBy(userId: string): Promise<Post[]>;
   post(id: string): Promise<Post | null>;
@@ -131,7 +130,8 @@ export type Api = {
   addComment(postId: string, body: string, answers?: string): Promise<void>;
   pinComment(id: string, on: boolean): Promise<void>;
   deleteComment(id: string): Promise<void>;
-  setLive(workout: string | null): Promise<void>;
+  /** Tells friends you are filming. null stops. */
+  setLive(focus: string | null): Promise<void>;
 
   chats(): Promise<Chat[]>;
   createChat(name: string, people: string[]): Promise<string>;

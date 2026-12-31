@@ -1,0 +1,76 @@
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useClip } from '@/lib/data';
+import { ago, length } from '@/lib/dates';
+import type { Post } from '@/lib/types';
+import { Flipbook } from './Flipbook';
+import { Avatar, Icon, IconButton, OnMedia, Shade, T } from './kit';
+import { useReduceMotion } from './motion';
+import { openPerson } from './nav';
+import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostSheets';
+import { useCanShare } from './ShareSheet';
+import { card, color, radius, space } from './theme';
+
+/** A post in the home feed. The whole frame shows, however tall it is; a blurred copy fills the sides. */
+export function PostCard({ post, active, near }: { post: Post; active: boolean; near: boolean }) {
+  const still = useReduceMotion();
+  const clip = useClip(post, near && !still);
+  const canShare = useCanShare(post);
+  const [sheet, setSheet] = useState<PostSheet>(null);
+  const playing = active && !still && !sheet;
+  const cover = { uri: post.coverUrl };
+
+  return (
+    <View style={[card, s.card]}>
+      <View style={s.head}>
+        <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={s.who}>
+          <Avatar person={post} size={44} />
+          <View style={{ flex: 1 }}>
+            <T kind="strong" numberOfLines={1}>{post.name}</T>
+            <T kind="small" dim>{ago(post.created_at)}</T>
+          </View>
+        </Pressable>
+        <IconButton name="more" label="More" onPress={() => setSheet('menu')} size={24} />
+      </View>
+
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${titleOf(post)} by ${post.name}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id } })} style={s.media}>
+        <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={24} />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: color.scrim }]} />
+        <Image source={cover} style={StyleSheet.absoluteFill} contentFit="contain" />
+        {clip.data && <Flipbook frames={clip.data} playing={playing} fit="contain" />}
+        <Shade style={s.shade} />
+        <OnMedia>
+          {post.kind === 'timelapse' && !playing && <View style={s.middle}><View style={s.play}><Icon name="play" size={24} filled /></View></View>}
+          <View style={s.info}>
+            {!!post.workout && <T kind="strong" numberOfLines={1}>{post.workout}</T>}
+            {post.kind === 'timelapse' && <T kind="title">{length(post.duration_s)}</T>}
+          </View>
+        </OnMedia>
+      </Pressable>
+
+      {!!post.caption && <T numberOfLines={3} style={{ paddingHorizontal: space.l, paddingTop: space.m }}>{post.caption}</T>}
+      <View style={s.actions}>
+        <Action row icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => giveProp(post, !post.propped)} />
+        <View style={s.line} />
+        <Action row icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
+        {canShare && <><View style={s.line} /><Action row icon="share" label="Share" onPress={() => setSheet('share')} /></>}
+      </View>
+      <PostSheets post={post} sheet={sheet} onClose={() => setSheet(null)} />
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  card: { marginHorizontal: space.l, paddingTop: space.s },
+  head: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.m, paddingRight: space.xs, paddingBottom: space.s },
+  who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m },
+  media: { marginHorizontal: space.s, aspectRatio: 4 / 5, borderRadius: radius.button, overflow: 'hidden', backgroundColor: color.media },
+  shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
+  middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  play: { width: 56, height: 56, borderRadius: radius.round, backgroundColor: color.onMediaFill, alignItems: 'center', justifyContent: 'center' },
+  info: { position: 'absolute', left: space.l, right: space.l, bottom: space.m },
+  actions: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.xs },
+  line: { width: 1, height: 20, backgroundColor: color.border },
+});

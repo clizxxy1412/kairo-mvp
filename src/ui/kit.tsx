@@ -16,10 +16,9 @@ import { color, font, motion, radius, space, type } from './theme';
 export const MAX_WIDTH = 480;
 
 /** The ink that text and icons use here: dark on the app's own surfaces, white over video. */
-const DARK = { main: color.textPrimary, dim: color.textSecondary, hollow: color.surface };
-const LIGHT = { main: color.onMedia, dim: color.onMediaDim, hollow: color.onMediaFill };
+const DARK = { main: color.textPrimary, dim: color.textSecondary };
+const LIGHT = { main: color.onMedia, dim: color.onMediaDim };
 const Ink = createContext(DARK);
-export const useInk = () => useContext(Ink);
 export const OnMedia = ({ children }: { children: ReactNode }) => <Ink.Provider value={LIGHT}>{children}</Ink.Provider>;
 
 /** `dim` is for things people can do without, such as how long ago something was. */
@@ -168,16 +167,16 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   );
 }
 
-export function Row({ icon, title, note, onPress, danger, right }: {
-  icon?: IconName; title: string; note?: string; onPress?(): void; danger?: boolean; right?: ReactNode;
+export function Row({ icon, left, title, note, onPress, danger, right }: {
+  icon?: IconName; left?: ReactNode; title: string; note?: string; onPress?(): void; danger?: boolean; right?: ReactNode;
 }) {
   const tint = danger ? color.danger : color.textPrimary;
   return (
     <Pressable accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.row, pressed && s.pressed]}>
-      {icon && <Icon name={icon} tint={tint} />}
+      {left ?? (icon && <Icon name={icon} tint={tint} />)}
       <View style={{ flex: 1 }}>
         <T kind="strong" tint={tint}>{title}</T>
-        {!!note && <T kind="small">{note}</T>}
+        {!!note && <T kind="small" numberOfLines={2}>{note}</T>}
       </View>
       {right}
     </Pressable>
@@ -204,11 +203,11 @@ export function Failed({ error, retry }: { error: Error; retry(): void }) {
   );
 }
 
-/** What was trained, as a small see-through label that reads over any picture. */
-export const WorkoutPill = ({ workout, small, children }: { workout: string; small?: boolean; children?: ReactNode }) => (
+/** What a post was about, as a small see-through label that reads over any picture. */
+export const FocusPill = ({ focus, small, children }: { focus: string; small?: boolean; children?: ReactNode }) => !(focus || children) ? null : (
   <OnMedia>
     <View style={[s.pill, small && s.pillSmall]}>
-      <T kind={small ? 'tiny' : 'strong'} numberOfLines={1} style={{ flexShrink: 1 }}>{workout}</T>
+      {!!focus && <T kind={small ? 'tiny' : 'strong'} numberOfLines={1} style={{ flexShrink: 1 }}>{focus}</T>}
       {children}
     </View>
   </OnMedia>
