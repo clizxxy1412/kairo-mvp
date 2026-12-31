@@ -27,7 +27,7 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
     <View style={[card, s.card]}>
       <View style={s.head}>
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={s.who}>
-          <Avatar person={post} size={44} />
+          <Avatar id={post.user_id} person={post} size={44} />
           <View style={{ flex: 1 }}>
             <T kind="strong" numberOfLines={1}>{post.name}</T>
             <T kind="small" dim>{ago(post.created_at)}</T>
@@ -54,7 +54,7 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
 
       {!!post.caption && <T numberOfLines={3} style={{ paddingHorizontal: space.l, paddingTop: space.m }}>{post.caption}</T>}
       <View style={s.actions}>
-        <Action row icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => giveProp(post, !post.propped)} />
+        <Action row icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => giveProp(post, !post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={() => setSheet('likes')} />
         <View style={s.line} />
         <Action row icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
         {canShare && <><View style={s.line} /><Action row icon="share" label="Share" onPress={() => setSheet('share')} /></>}

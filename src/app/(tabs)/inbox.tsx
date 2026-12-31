@@ -19,6 +19,7 @@ const TEXT: Record<Notice['type'], string> = {
   comment: 'commented on your workout',
   reply: 'replied to your comment',
   nudge: 'says get to the gym',
+  like: 'liked your comment',
 };
 
 const BADGE: Record<Notice['type'], IconName> = {
@@ -28,6 +29,7 @@ const BADGE: Record<Notice['type'], IconName> = {
   comment: 'comment',
   reply: 'reply',
   nudge: 'nudge',
+  like: 'props',
 };
 
 export default function Inbox() {
@@ -56,7 +58,7 @@ export default function Inbox() {
               {dayGroup(n.created_at) !== (i ? dayGroup(data[i - 1].created_at) : '') && <T kind="heading" accessibilityRole="header" style={s.group}>{dayGroup(n.created_at)}</T>}
               <Pressable accessibilityRole="button" onPress={() => open(n)} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}>
                 <View>
-                  <Avatar person={n.actor} size={48} />
+                  <Avatar id={n.actor.id} person={n.actor} size={48} />
                   <View style={s.badge}><Icon name={BADGE[n.type]} size={12} /></View>
                 </View>
                 <View style={{ flex: 1 }}>

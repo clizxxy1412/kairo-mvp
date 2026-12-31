@@ -44,6 +44,10 @@ export const useClip = (post: Post, near: boolean) =>
   });
 
 export const useHasDaily = () => useQuery({ queryKey: ['hasDaily'], queryFn: api.hasDaily, staleTime: 300_000 }).data ?? false;
+export const useHasSocial = () => useQuery({ queryKey: ['hasSocial'], queryFn: api.hasSocial, staleTime: 300_000 }).data ?? false;
+export const useAccess = () => useQuery({ queryKey: ['access'], queryFn: api.access }).data;
+/** Whether a friend has the app open. Never true for anyone who is not a friend, or for yourself. */
+export const useOnline = (id: string | undefined) => !!useMember(id)?.online && id !== api.userId();
 export const useStreak = () => useQuery({ queryKey: ['streak'], queryFn: api.streak, enabled: useHasDaily(), refetchInterval: 60_000 }).data;
 export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: useHasDaily() }).data;
 

@@ -19,7 +19,7 @@ One codebase (Expo and React Native, TypeScript) makes the website and the iPhon
 | `npm test` | Checks the streak, ranking and clip code |
 | `npm run typecheck` | Checks types |
 
-`tests/backend.test.ts` checks the privacy rules against a throwaway Supabase project. Do not point it at the real one: it creates accounts.
+`tests/backend.test.ts` checks the privacy, invite and moderation rules against a throwaway Supabase project. Do not point it at the real one: it creates accounts.
 
 ## Set up a new Supabase project
 
@@ -57,11 +57,15 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Focus**: `posts.workout` holds the optional answer to "What's your focus?".
 - **Group chats**: anyone in a chat can add their own friends. Sharing a workout never widens who can open it.
 - **New database features** stay hidden in the app until `schema_version()` in the database says they are there, so the site can go live first.
-- **Reports** arrive in the `reports` table in Supabase.
+- **Admins**: in Supabase > SQL Editor run `select private.make_admin('username');`. That person then has Settings > Admin, with reports, the invite switch, club codes and the waitlist. The database checks every one of those calls.
+- **Invites** (`supabase/migrations/20261231040000_social_invites_safety.sql`): off until an admin turns them on. A check on new accounts in the database enforces them, so no app or script can skip it. Limits live in `private.config`. The app sends no emails, so whoever lets people in from the waitlist emails them.
+- **Moderation**: two reports from different people hide a post until an admin decides. Words that are always refused are in `private.blocked_words`. Pictures and video are not scanned.
+- **Online** means the app was open in the last two and a half minutes. Friends only get a yes or no, never a time.
+- **App store review**: `scripts/reviewer.mjs` makes an account with sample friends and posts.
 - Files ending in `.web.ts(x)` are the browser version of the file next to them.
 
 ## Not done yet
 
 - The iPhone app builds but has not been run on a phone. The camera (`src/ui/Capture.tsx`) and playback (`src/ui/Flipbook.tsx`) need testing there first.
 - Push notifications, password reset by email, and saving a clip as a video inside the native app.
-- For the App Store: a support page with a contact address, a filter for offensive text, and an app icon review.
+- For the App Store: a support page with a contact address, scanning of pictures and video, and an app icon review.

@@ -74,14 +74,15 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
           <T kind="strong">{post.name} <T kind="small" dim>{ago(post.created_at)}</T></T>
         </Pressable>
         {!!post.caption && <T numberOfLines={3}>{post.caption}</T>}
+        {post.held && <T kind="small">Hidden from friends while we look at reports about it.</T>}
         {post.music && <MusicLine music={post.music} />}
       </View>
 
       <View style={s.rail}>
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={{ marginBottom: space.xs }}>
-          <Avatar person={post} size={48} ring={color.onMedia} />
+          <Avatar id={post.user_id} person={post} size={48} ring={color.onMedia} />
         </Pressable>
-        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => prop(!post.propped)} />
+        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => prop(!post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={() => setSheet('likes')} />
         <Action icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
         {canShare && <Action icon="share" label="Share" onPress={() => setSheet('share')} />}
         {post.music && <Action icon={muted ? 'mute' : 'sound'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={() => setMuted(!muted)} />}

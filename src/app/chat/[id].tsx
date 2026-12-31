@@ -108,7 +108,7 @@ export default function ChatScreen() {
                 setSheet(null);
                 openPerson(p.id);
               }} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}>
-                <Avatar person={p} size={40} />
+                <Avatar id={p.id} person={p} size={40} />
                 <T kind="strong" style={{ flex: 1 }}>{p.id === me.id ? 'You' : p.name}</T>
               </Pressable>
               {chat.created_by === me.id && p.id !== me.id && (
@@ -159,7 +159,7 @@ export default function ChatScreen() {
 function Bubble({ message: m, mine, first, onHold }: { message: Message; mine: boolean; first: boolean; onHold(): void }) {
   return (
     <View style={{ flexDirection: 'row', gap: space.s, marginTop: first ? 14 : 3, justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-      {!mine && <View style={{ width: 32 }}>{first && <Avatar person={m.author} size={32} />}</View>}
+      {!mine && <View style={{ width: 32 }}>{first && <Avatar id={m.user_id} person={m.author} size={32} />}</View>}
       <View style={{ maxWidth: '76%', gap: space.xs, alignItems: mine ? 'flex-end' : 'flex-start' }}>
         {first && <T kind="small">{mine ? '' : `${m.author.name}  `}<T kind="small" dim>{ago(m.created_at)}</T></T>}
         {m.shared && (m.post ? (

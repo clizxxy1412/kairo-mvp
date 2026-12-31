@@ -1,7 +1,7 @@
 // The same API as supabase.ts, on made-up people kept in memory. Used when no
 // Supabase keys are set, to click through the app without any setup.
 import { addDays, mondayOf, today, weekday } from './dates';
-import { type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings } from './types';
+import { type AdminHome, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings } from './types';
 import { longestOf, streakOf } from './stats';
 import { uuid } from './uuid';
 
@@ -35,6 +35,7 @@ export function demoApi(): Api {
   // Tyler has a post from today.
   if (!crew[2].trained.includes(now)) crew[2].trained.push(now);
   crew[0].live = { workout: 'Legs', started_at: hoursAgo(0.6) };
+  crew[0].online = crew[1].online = true;
   let me: Member | null = null;
   const relations: Record<string, Relation> = {
     marcus_lifts: 'friends', deon_w: 'friends', tyler_r: 'friends', sam_ortiz: 'incoming',
@@ -50,15 +51,15 @@ export function demoApi(): Api {
   });
   let posts: Post[] = [
     post('p1', people[0], 'Legs', 'squat', 'Paused every rep. Walking is optional tomorrow', 74, 3, 4),
-    post('p2', people[2], 'Full body', 'press', 'Almost skipped. Deon nudged me at 6am', 48, 9, 6),
+    post('p2', people[2], 'Full body', 'press', 'Almost skipped. Deon nudged me at 6am', 48, 9, 3),
     post('p3', people[1], 'Lower', 'deadlift', 'Belt stayed in the bag today', 62, 26, 3),
   ];
   let clips: (Clip & { url: string })[] = [];
-  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends' };
+  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends', show_online: true };
   let comments: Comment[] = [
-    { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), parent_id: null, pinned: false, author: people[1] },
-    { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), parent_id: null, pinned: true, author: people[0] },
-    { id: 'c3', post_id: 'p2', user_id: 'tyler_r', body: 'appreciate it. same time tomorrow', created_at: hoursAgo(6), parent_id: 'c2', pinned: false, author: people[2] },
+    { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), parent_id: null, pinned: false, likes: 0, liked: false, author: people[1] },
+    { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), parent_id: null, pinned: true, likes: 2, liked: false, author: people[0] },
+    { id: 'c3', post_id: 'p2', user_id: 'tyler_r', body: 'appreciate it. same time tomorrow', created_at: hoursAgo(6), parent_id: 'c2', pinned: false, likes: 0, liked: false, author: people[2] },
   ];
   let notices: Notice[] = [
     { id: 1, type: 'request', post_id: null, preview: null, coverUrl: null, read: false, created_at: hoursAgo(1), actor: people[4] },
@@ -74,6 +75,13 @@ export function demoApi(): Api {
   let chats: Pick<Chat, 'id' | 'name' | 'created_by'>[] = [{ id: 'g1', name: 'Morning crew', created_by: 'marcus_lifts' }];
   const inChat: Record<string, string[]> = { g1: ['marcus_lifts', 'deon_w', 'tyler_r', ME] };
   const readAt: Record<string, string> = {};
+  const admin: AdminHome = {
+    invite_required: false, members: 6, waiting: 12, released: [], paused: [],
+    campaigns: [{ code: 'irontemple', label: 'Iron Temple gym', max_uses: 50, used: 17, active: true }],
+    reports: [
+      { id: 1, kind: 'comment', reason: 'Harassment or hate', created_at: hoursAgo(5), reporter: 'andre_k', person: people[4], words: 'nobody asked you', held: false, cover: null, files: [] },
+    ],
+  };
   const profile = (id: string) => (id === ME ? mine : people.find((p) => p.id === id))!;
   const view = (list: Post[]) =>
     list
@@ -105,6 +113,11 @@ export function demoApi(): Api {
       await leave();
     },
     async changePassword() {},
+
+    inviteOnly: async () => false,
+    checkInvite: async () => ({ state: 'ok', from: 'Marcus Hale' }),
+    joinWaitlist: async () => 'ok',
+    useInvite: async () => 'ok',
 
     userId: () => ME,
     updated: async () => true,
@@ -143,6 +156,7 @@ export function demoApi(): Api {
       if (!m.trained.includes(row.local_date)) m.trained.push(row.local_date);
     },
     hasDaily: async () => true,
+    hasSocial: async () => true,
     clips: async () => clips.map(({ url: _, ...c }) => c),
     async saveClip({ media, cover, ...c }) {
       if (clips.some((x) => x.id === c.id)) return;
@@ -190,12 +204,17 @@ export function demoApi(): Api {
     async setProp(id, on) {
       posts = posts.map((p) => (p.id === id && p.propped !== on ? { ...p, propped: on, prop_count: p.prop_count + (on ? 1 : -1) } : p));
     },
+    async proppers(id) {
+      const p = posts.find((x) => x.id === id);
+      const friends = people.filter((x) => x.id !== p?.user_id && !blocked.has(x.id));
+      return p ? [...(p.propped ? [need().mine] : []), ...friends.slice(0, p.prop_count - (p.propped ? 1 : 0))] : [];
+    },
     comments: async (id) => comments.filter((c) => c.post_id === id),
     async addComment(post_id, body, answers) {
       const parent = comments.find((c) => c.id === answers);
       comments.push({
         id: uuid(), post_id, user_id: ME, body, created_at: new Date().toISOString(), parent_id: parent?.parent_id ?? parent?.id ?? null,
-        pinned: false, author: need().mine,
+        pinned: false, likes: 0, liked: false, author: need().mine,
       });
     },
     async pinComment(id, on) {
@@ -205,6 +224,10 @@ export function demoApi(): Api {
     async deleteComment(id) {
       comments = comments.filter((c) => c.id !== id && c.parent_id !== id);
     },
+    async likeComment(id, on) {
+      comments = comments.map((c) => (c.id === id && c.liked !== on ? { ...c, liked: on, likes: c.likes + (on ? 1 : -1) } : c));
+    },
+    async hereNow() {},
     async setLive(workout) {
       need().me.live = workout !== null ? { workout, started_at: new Date().toISOString() } : null;
     },
@@ -266,6 +289,7 @@ export function demoApi(): Api {
       delete relations[id];
       notices = notices.filter((n) => !(n.type === 'request' && n.actor.id === id));
     },
+    access: async () => ({ admin: true, paused: false, invites: { limited: false, left: 5, total: 5, more: 3 } }),
     inviteCode: async () => 'demo',
     acceptInvite: async () => 'marcus_lifts',
     async nudge(id) {
@@ -286,6 +310,33 @@ export function demoApi(): Api {
     blocked: async () => people.filter((p) => blocked.has(p.id)),
     async report(target) {
       if ('post_id' in target) posts = posts.filter((p) => p.id !== target.post_id);
+    },
+
+    admin: {
+      home: async () => structuredClone(admin),
+      fileUrl: async () => '',
+      async handle(r, what) {
+        admin.reports = admin.reports.filter((x) => x.id !== r.id);
+        if (what === 'pause') admin.paused.push(r.person.username);
+      },
+      async unpause(who) {
+        admin.paused = admin.paused.filter((p) => p !== who);
+      },
+      async requireInvites(on) {
+        admin.invite_required = on;
+      },
+      async addCampaign(c) {
+        admin.campaigns.unshift({ code: c.code.toLowerCase(), label: c.label, max_uses: c.uses, used: 0, active: true });
+      },
+      async stopCampaign(code) {
+        admin.campaigns = admin.campaigns.map((c) => (c.code === code ? { ...c, active: false } : c));
+      },
+      async release(count) {
+        const n = Math.min(count, admin.waiting);
+        admin.waiting -= n;
+        admin.released.push(...Array.from({ length: n }, (_, i) => `person${i + 1}@example.com`));
+        return n;
+      },
     },
   };
 }

@@ -24,10 +24,11 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: space.xxl, gap: space.xl }}>
       <View style={{ flexDirection: 'row', gap: space.l, paddingHorizontal: space.l, alignItems: 'center' }}>
-        <Avatar person={person} size={84} />
+        <Avatar id={person.id} person={person} size={84} />
         <View style={{ flex: 1, gap: space.hair }}>
           <T kind="title">{person.name}</T>
           <T kind="small" dim>@{person.username}</T>
+          {member?.online && !mine && <T kind="small">Online now</T>}
           {!!person.bio && <T>{person.bio}</T>}
         </View>
       </View>

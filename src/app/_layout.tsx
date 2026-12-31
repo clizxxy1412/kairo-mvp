@@ -59,6 +59,7 @@ function Screens() {
         <Stack.Screen name="chats" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="admin" />
         <Stack.Screen name="edit-profile" />
       </Stack.Protected>
       <Stack.Protected guard={status === 'out'}>

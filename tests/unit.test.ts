@@ -1,3 +1,4 @@
+import { codeIn } from '../src/lib/invite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
@@ -138,4 +139,11 @@ test('the old name is nowhere people can see it', () => {
   // Storage keys on people's phones, the build setting and the repository's address.
   assert.deepEqual(seen.filter((l) => !/'kairo-draft'|'kairo\.invite'|KAIRO_BASE_URL|github\.com|kairo\)\$/.test(l.line)).map((l) => l.at), []);
   for (const f of ['public/index.html', 'public/manifest.json']) assert.doesNotMatch(fs.readFileSync(f, 'utf8').replace('"id": "kairo"', ''), /kairo/i);
+});
+
+test('an invite is found in a link, a whole message or a bare code', () => {
+  assert.equal(codeIn('https://example.com/kairo-mvp/add/A1b2c3d4e5'), 'a1b2c3d4e5');
+  assert.equal(codeIn('Join my crew on Repeat. https://example.com/add/a1b2c3d4e5?x=1 see you there'), 'a1b2c3d4e5');
+  assert.equal(codeIn(' Iron-Temple '), 'irontemple');
+  assert.equal(codeIn('  '), '');
 });

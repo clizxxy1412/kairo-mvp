@@ -17,8 +17,8 @@ export function PeopleRow() {
   const chats = useChats().data ?? [];
   const items = [
     ...friends.map((m) => ({
-      id: m.profile.id, name: m.profile.name.split(' ')[0], first: m.live ? 2 : 0, tag: m.live ? 'Filming' : '', label: `${m.profile.name}${m.live ? ', filming now' : ''}`,
-      picture: <Avatar person={m.profile} size={SIZE} ring={m.live ? color.accent : undefined} />, open: () => openPerson(m.profile.id),
+      id: m.profile.id, name: m.profile.name.split(' ')[0], first: m.live ? 2 : 0, tag: m.live ? 'Filming' : '', label: `${m.profile.name}${m.live ? ', filming now' : m.online ? ', online' : ''}`,
+      picture: <Avatar id={m.live ? undefined : m.profile.id} person={m.profile} size={SIZE} ring={m.live ? color.accent : undefined} />, open: () => openPerson(m.profile.id),
     })),
     ...chats.map((c) => ({
       id: c.id, name: c.name, first: c.unread ? 1 : 0, tag: c.unread ? `${c.unread > 9 ? '9+' : c.unread} new` : '', label: `${c.name}, group chat${c.unread ? `, ${c.unread} new` : ''}`,
