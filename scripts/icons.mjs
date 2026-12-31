@@ -13,6 +13,7 @@ const use = {
   plus: 'plus', addFriend: 'user-round-plus', settings: 'settings', lock: 'lock', send: 'send-horizontal', search: 'search', trash: 'trash', flag: 'flag',
   block: 'ban', nudge: 'hand', link: 'link', edit: 'pencil', calendar: 'calendar-days', reply: 'reply', pin: 'pin', chat: 'messages-square', list: 'list',
   trophy: 'trophy', leave: 'log-out', document: 'file-text', timelapse: 'timer', download: 'download',
+  music: 'audio-lines', sound: 'volume-2', mute: 'volume-x', flame: 'flame', before: 'arrow-left', after: 'arrow-right', cloud: 'cloud-upload', repair: 'bandage',
 };
 
 // Lucide mixes shapes; one path per icon keeps the app's Icon component simple.

@@ -201,6 +201,118 @@ test('a post and a live session may leave the focus empty', async () => {
   await ann.db.from('live_sessions').delete().eq('user_id', ann.id);
 });
 
+const HOUR = 3600e3;
+const dayFrom = (n: number) => new Date(Date.now() + n * 24 * HOUR).toISOString().slice(0, 10);
+const dayIn = (zone: string) => new Date().toLocaleDateString('en-CA', { timeZone: zone });
+/** Saves a clip filmed some hours ago, on the day the phone said it was. */
+async function clip(u: User, hoursAgo: number, local_date: string, extra = {}) {
+  const id = crypto.randomUUID();
+  const row = {
+    id, user_id: u.id, kind: 'timelapse', media_path: `${u.id}/${id}.ktl`, cover_path: `${u.id}/${id}.jpg`, focus: 'legs',
+    duration_s: 60, local_date, recorded_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(), ...extra,
+  };
+  return { id, row, error: (await u.db.from('clips').insert(row)).error };
+}
+const zone = (u: User, time_zone: string) => u.db.from('settings').upsert({ user_id: u.id, time_zone });
+const streak = async (u: User) => (await u.db.rpc('my_streak')).data;
+const daily = (u: User, use_clips: string[], extra = {}) =>
+  u.db.rpc('post_daily', {
+    day, media: `${u.id}/${crypto.randomUUID()}.ktl`, cover: `${u.id}/c.jpg`, use_clips, skip_clips: [], words: '', focus: 'legs', seconds: 60,
+    audience: 'friends', sound: null, seen: null, ...extra,
+  });
+
+test('clips are private, belong to their owner, and carry a believable time', async () => {
+  const u = await join('dee');
+  const mine = await clip(u, 0, day);
+  assert.ifError(mine.error);
+  refused(await u.db.from('clips').insert(mine.row));
+  assert.equal((await bob.db.from('clips').select('*')).data!.length, 0);
+  refused(await anon.from('clips').select('*'));
+  refused(await clip(bob, 0, day, { user_id: u.id }));
+  refused(await clip(u, 0, dayFrom(-3)));
+  refused(await clip(u, 24 * 40, dayFrom(-40)));
+  refused(await clip(u, -5, day));
+  refused(await u.db.from('clips').update({ local_date: dayFrom(-1) }).eq('id', mine.id));
+  refused(await u.db.from('clips').update({ counts: true }).eq('id', mine.id));
+  assert.ifError((await u.db.from('clips').update({ focus: 'recovery' }).eq('id', mine.id)).error);
+  // Kept, but too late to count.
+  const late = await clip(u, 24 * 6, dayFrom(-6));
+  assert.ifError(late.error);
+  assert.equal((await u.db.from('clips').select('counts').eq('id', late.id).single()).data!.counts, false);
+});
+
+test('a day has one daily video, however many times it is posted', async () => {
+  const u = await join('eve');
+  const [a, b, c] = [await clip(u, 1, day), await clip(u, 0.5, day), await clip(u, 0.2, day)];
+  refused(await daily(bob, [a.id]));
+  refused(await daily(u, []));
+  refused(await u.db.from('posts').insert({ user_id: u.id, kind: 'timelapse', media_path: `${u.id}/x`, cover_path: `${u.id}/x`, local_date: day, daily: true }));
+  const runs = await Promise.all([1, 2, 3, 4].map(() => daily(u, [a.id, b.id], { skip_clips: [c.id] })));
+  runs.forEach((r) => assert.ifError(r.error));
+  assert.equal(runs.filter((r) => r.data.posted).length, 1);
+  const [post] = await cards(u);
+  assert.equal((await cards(u)).length, 1);
+  assert.equal(post.daily, true);
+  const states = async () => (await u.db.from('clips').select('id, state, post_id')).data!.map((x) => [x.id, x.state, x.post_id]).sort();
+  assert.deepEqual(await states(), [[a.id, 'posted', post.id], [b.id, 'posted', post.id], [c.id, 'left_out', null]].sort());
+
+  // A later clip goes into the same post.
+  const sound = { track: 'x', start: 3.5, volume: 0.6 };
+  assert.equal((await daily(u, [c.id, a.id], { seen: post.media_path, skip_clips: [b.id], sound })).data.posted, true);
+  const [again] = await cards(u);
+  const places = (await u.db.from('clips').select('id, place').not('place', 'is', null).order('place')).data!;
+  assert.deepEqual(places.map((x) => x.id), [c.id, a.id]);
+  assert.deepEqual([again.id, again.music], [post.id, sound]);
+  assert.notEqual(again.media_path, post.media_path);
+  refused(await daily(u, [a.id], { seen: again.media_path, sound: { track: 'x', start: 1, volume: 9 } }));
+  refused(await daily(u, [a.id], { seen: again.media_path, sound: { track: 'x' } }));
+
+  assert.ifError((await u.db.from('posts').delete().eq('id', post.id)).error);
+  assert.deepEqual(await states(), [[b.id, 'left_out', null]]);
+  refused(await daily(u, [b.id], { seen: again.media_path }) .then((r) => ({ error: r.error ?? (r.data.posted ? null : 'stale') })));
+});
+
+test('streaks follow the time zone of the person', async () => {
+  const u = await join('fay');
+  refused(await zone(u, 'Mars/Base'));
+  const [west, east] = ['Etc/GMT+12', 'Pacific/Kiritimati'];
+  assert.ifError((await zone(u, west)).error);
+  assert.deepEqual([(await streak(u)).current, (await streak(u)).longest], [0, 0]);
+  const before = new Date(Date.parse(dayIn(west)) - 24 * HOUR).toISOString().slice(0, 10);
+  assert.ifError((await clip(u, 36, before)).error);
+  // Still yesterday in the west, already two days ago or more in the east.
+  assert.equal((await streak(u)).current, 1);
+  await zone(u, east);
+  assert.equal((await streak(u)).current, 0);
+  assert.equal((await streak(u)).longest, 1);
+});
+
+test('a day skipped by flying east does not end a streak', async () => {
+  const u = await join('gil');
+  await zone(u, 'UTC');
+  assert.ifError((await clip(u, 20, dayFrom(-1))).error);
+  assert.ifError((await clip(u, 0, dayFrom(1))).error);
+  assert.equal((await streak(u)).current, 2);
+});
+
+test('one free streak repair a month', async () => {
+  const u = await join('hal');
+  await zone(u, 'UTC');
+  refused(await u.db.rpc('repair_streak'));
+  assert.ifError((await clip(u, 71, dayFrom(-3))).error);
+  assert.ifError((await clip(u, 48, dayFrom(-2))).error);
+  const s = await streak(u);
+  assert.deepEqual([s.current, s.longest, s.repair, s.repairs_left], [0, 2, { day: dayFrom(-1), days: 3 }, 1]);
+  refused(await u.db.from('streak_repairs').insert({ user_id: u.id, day: dayFrom(-1), month: '2026-01-01' }));
+  const both = await Promise.all([u.db.rpc('repair_streak'), u.db.rpc('repair_streak')]);
+  assert.equal(both.filter((r) => !r.error).length, 1);
+  assert.deepEqual([(await streak(u)).current, (await streak(u)).repairs_left, (await streak(u)).repair], [3, 0, null]);
+  assert.ifError((await clip(u, 0, day)).error);
+  assert.equal((await streak(u)).current, 4);
+  assert.equal((await crew(u))[0].streak.current, 4);
+  assert.deepEqual((await crew(u))[0].trained.sort(), [dayFrom(-3), dayFrom(-2), day]);
+});
+
 test('group chats: members only, friends only, and shared workouts stay with friends', async () => {
   // bob and cat are both friends with ann, but not with each other.
   refused(await bob.db.rpc('create_chat', { chat_name: 'x', people: [cat.id] }));

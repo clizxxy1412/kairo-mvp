@@ -7,6 +7,7 @@ import { ago, length } from '@/lib/dates';
 import type { Post } from '@/lib/types';
 import { Flipbook } from './Flipbook';
 import { Avatar, Icon, IconButton, OnMedia, Shade, T } from './kit';
+import { MusicLine } from './MusicLine';
 import { useReduceMotion } from './motion';
 import { openPerson } from './nav';
 import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostSheets';
@@ -46,6 +47,7 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
           <View style={s.info}>
             {!!post.workout && <T kind="strong" numberOfLines={1}>{post.workout}</T>}
             {post.kind === 'timelapse' && <T kind="title">{length(post.duration_s)}</T>}
+            {post.music && <MusicLine music={post.music} />}
           </View>
         </OnMedia>
       </Pressable>

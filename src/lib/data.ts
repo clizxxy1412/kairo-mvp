@@ -1,9 +1,11 @@
 import { QueryClient, useInfiniteQuery, useQuery, type InfiniteData } from '@tanstack/react-query';
 import { api } from './api';
+import { toBase64 } from './bytes';
 import { today } from './dates';
-import { unpack } from './pack';
+import { waiting, type Waiting } from './outbox';
+import { unpack, type Frame } from './pack';
 import { longestOf, streakOf, weekOf } from './stats';
-import { PAGE, type Member, type Post } from './types';
+import { PAGE, type Clip, type Member, type Post } from './types';
 
 export const queries = new QueryClient({
   defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } },
@@ -41,6 +43,48 @@ export const useClip = (post: Post, near: boolean) =>
     },
   });
 
+export const useHasDaily = () => useQuery({ queryKey: ['hasDaily'], queryFn: api.hasDaily, staleTime: 300_000 }).data ?? false;
+export const useStreak = () => useQuery({ queryKey: ['streak'], queryFn: api.streak, enabled: useHasDaily(), refetchInterval: 60_000 }).data;
+export const useSettings = () => useQuery({ queryKey: ['settings'], queryFn: api.settings, enabled: useHasDaily() }).data;
+
+const covers = new WeakMap<Uint8Array, string>();
+const coverOf = (w: Waiting) => {
+  if (!covers.has(w.cover)) covers.set(w.cover, `data:image/jpeg;base64,${toBase64(w.cover)}`);
+  return covers.get(w.cover)!;
+};
+const uploaded = async () => ((await api.hasDaily()) ? api.clips() : []);
+const merge = (saved: Clip[], waits: Waiting[]): Clip[] => [
+  ...saved,
+  ...waits
+    .filter((w) => w.user_id === api.userId() && !saved.some((c) => c.id === w.id))
+    .map((w): Clip => ({
+      id: w.id, kind: w.kind, focus: w.focus, duration_s: w.duration_s, local_date: w.local_date, recorded_at: w.recorded_at,
+      media_path: '', cover_path: '', state: 'new', place: null, coverUrl: coverOf(w), waiting: true,
+    })),
+];
+/** Your clips: the ones on the server and the ones still on this phone. */
+export function useClips() {
+  const saved = useQuery({ queryKey: ['clips'], queryFn: uploaded, refetchInterval: 60_000 });
+  const waits = useQuery({ queryKey: ['waiting'], queryFn: waiting, staleTime: Infinity }).data;
+  return { ...saved, data: saved.data || waits?.length ? merge(saved.data ?? [], waits ?? []) : undefined };
+}
+export const clipsNow = async () => merge(await queries.fetchQuery({ queryKey: ['clips'], queryFn: uploaded, staleTime: 0 }), await waiting());
+
+/** The pictures in a clip, from this phone if it has not been uploaded. */
+export async function clipFrames(c: Clip): Promise<Frame[]> {
+  const open = (bytes: ArrayBuffer): Frame[] => (c.kind === 'photo' ? [{ t: 0, jpeg: new Uint8Array(bytes) }] : unpack(bytes));
+  const here = (await waiting()).find((w) => w.id === c.id);
+  if (here) return open(here.media.slice().buffer as ArrayBuffer);
+  return queries.fetchQuery({
+    queryKey: ['clipFrames', c.id], staleTime: Infinity, gcTime: 300_000,
+    queryFn: async () => {
+      const r = await fetch(await api.clipUrl(c));
+      if (!r.ok) throw new Error('A clip did not load. Check your connection and try again.');
+      return open(await r.arrayBuffer());
+    },
+  });
+}
+
 /** Changes one post everywhere it is cached: feed, profile grids and its own page. */
 export function patchPost(id: string, change: (p: Post) => Post | null) {
   const list = (posts: Post[]) => posts.flatMap((p) => (p.id === id ? (change(p) ?? []) : p));
@@ -69,5 +113,5 @@ export const refresh = (...keys: string[]) => keys.forEach((k) => queries.invali
 
 export function summary(m: Member) {
   const day = today();
-  return { week: weekOf(m, day), streak: streakOf(m, day), longest: longestOf(m) };
+  return { week: weekOf(m, day), streak: m.streak?.current ?? streakOf(m, day), longest: m.streak?.longest ?? longestOf(m) };
 }

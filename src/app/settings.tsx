@@ -1,17 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { refresh } from '@/lib/data';
+import { queries, refresh, useSettings } from '@/lib/data';
+import { today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { Button, Field, Header, IconButton, Row, Sheet, T } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
-import { space } from '@/ui/theme';
+import { color, space } from '@/ui/theme';
 
 export default function Settings() {
   const me = useMe();
+  const settings = useSettings();
   const [sheet, setSheet] = useState<'password' | 'blocked' | 'delete' | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,6 +22,11 @@ export default function Settings() {
     setText('');
     setSheet(s);
   };
+  // Only days from today on: older ones were filmed when nothing posted by itself.
+  const auto = (on: boolean) =>
+    attempt(async () => {
+      queries.setQueryData(['settings'], await api.saveSettings({ auto_post_from: on ? today() : null }));
+    }, on ? 'Finished days will post by themselves.' : 'You will review every video first.');
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
     await attempt(work, done, () => setSheet(null));
@@ -31,6 +38,10 @@ export default function Settings() {
       <Header title="Settings" left={<IconButton name="back" label="Back" onPress={goBack} />} />
       <ScrollView>
         <Row icon="edit" title="Edit profile" onPress={() => router.push('/edit-profile')} />
+        {settings && (
+          <Row icon="calendar" title="Post finished days for me" note={settings.auto_post_from ? 'When a day is over, its video posts to your friends the next time you open the app' : 'Off. You review every video before it posts'}
+            right={<Switch accessibilityLabel="Post finished days for me" value={!!settings.auto_post_from} onValueChange={auto} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
+        )}
         <Row icon="block" title="Blocked people" onPress={() => open('blocked')} />
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
         <Row icon="document" title="Privacy policy" onPress={() => router.push('/legal/privacy')} />

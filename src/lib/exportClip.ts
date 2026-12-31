@@ -1,6 +1,7 @@
 import type { Frame } from './pack';
+import type { Music } from './types';
 
-export type ClipInfo = { workout: string; username: string };
+export type ClipInfo = { workout: string; username: string; music?: Music | null };
 export type Exported = { file: File; share(): Promise<void> };
 
 /** Saving a clip as a video works in the browser version for now. */

@@ -53,6 +53,7 @@ function Screens() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="record" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
         <Stack.Screen name="post/[id]" />
+        <Stack.Screen name="day/[date]" />
         <Stack.Screen name="u/[id]" />
         <Stack.Screen name="friends" />
         <Stack.Screen name="chats" />

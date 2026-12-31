@@ -1,24 +1,26 @@
+import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { APP_NAME } from '@/lib/brand';
-import { queries, refresh, summary, useMember } from '@/lib/data';
-import { clock, dayOf } from '@/lib/dates';
+import { refresh, useMember, useStreak } from '@/lib/data';
+import { clock, dayOf, today } from '@/lib/dates';
 import { draft } from '@/lib/draft';
-import { Lapse, pack } from '@/lib/pack';
+import { editWaiting, keep, type Waiting } from '@/lib/outbox';
+import { Lapse, pack, unpack } from '@/lib/pack';
 import { useMe } from '@/lib/session';
+import { weekOf } from '@/lib/stats';
+import { store } from '@/lib/store';
+import { uuid } from '@/lib/uuid';
 import { Capture, type CaptureHandle } from '@/ui/Capture';
 import { Flipbook } from '@/ui/Flipbook';
 import { Button, Field, Icon, IconButton, OnMedia, Row, Shade, Sheet, T, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { useScreenAwake } from '@/lib/awake';
-import { Timer } from '@/ui/PostView';
 import { WeekDots } from '@/ui/WeekDots';
 import { color, radius, space } from '@/ui/theme';
-import { Image } from 'expo-image';
-import { toBase64 } from '@/lib/bytes';
 
 const FRAME = { width: 480, quality: 0.6 };
 const PHOTO = { width: 1080, quality: 0.8 };
@@ -26,14 +28,17 @@ const PHOTO = { width: 1080, quality: 0.8 };
 const ASK = "What's your focus?";
 const MAX_FOCUS = 60;
 
-type Stage = 'ready' | 'filming' | 'paused' | 'review' | 'posted';
+/** Room for a few clips. */
+const LOW_SPACE = 60_000_000;
+
+type Stage = 'ready' | 'filming' | 'paused' | 'saving' | 'saved';
 
 export default function Record() {
   useScreenAwake();
+  const me = useMe();
   const { top, bottom } = useSafeAreaInsets();
   const camera = useRef<CaptureHandle>(null);
   const lapse = useRef(new Lapse());
-  const photo = useRef<Uint8Array | null>(null);
   // Seconds filmed before the current run, and when that run began.
   const run = useRef({ before: 0, since: 0, startedAt: '', busy: false });
 
@@ -46,12 +51,19 @@ export default function Record() {
   const [elapsed, setElapsed] = useState(0);
   const [dark, setDark] = useState(false);
   const [sheet, setSheet] = useState<'focus' | 'discard' | null>(null);
+  const [saved, setSaved] = useState<Waiting | null>(null);
   const [loadedDraft, setLoadedDraft] = useState(false);
   const stageRef = useRef(stage);
   stageRef.current = stage;
 
   const time = () => run.current.before + (stageRef.current === 'filming' ? (Date.now() - run.current.since) / 1000 : 0);
   const meta = (at: number) => ({ workout: focus.trim(), startedAt: run.current.startedAt, elapsed: at, interval: lapse.current.interval });
+
+  useEffect(() => {
+    store.free().then((bytes) => {
+      if (bytes !== null && bytes < LOW_SPACE) toast('Your phone is almost full. Free some space so your clips can be saved.');
+    }, () => {});
+  }, []);
 
   // Pick up a clip that was cut off by a reload or crash.
   useEffect(() => {
@@ -121,9 +133,8 @@ export default function Record() {
     if (mode === 'photo') {
       const shot = await camera.current?.grab(PHOTO).catch(() => null);
       if (!shot) return toast('That photo did not save. Try again.');
-      photo.current = shot;
       run.current.startedAt = new Date().toISOString();
-      return setStage('review');
+      return save('photo', shot, shot);
     }
     run.current.startedAt = new Date().toISOString();
     api.setLive(focus.trim()).catch(() => {});
@@ -134,7 +145,35 @@ export default function Record() {
     if (!lapse.current.frames.length) return toast('Film for a second first.');
     api.setLive(null).then(() => refresh('crew')).catch(() => {});
     setDark(false);
-    setStage('review');
+    const { frames } = lapse.current;
+    save('timelapse', pack(frames), frames[Math.floor(frames.length / 2)].jpeg);
+  };
+  /** Puts the clip on the phone first. The draft is cleared only after that worked. */
+  const save = async (kind: Waiting['kind'], media: Uint8Array, cover: Uint8Array) => {
+    setStage('saving');
+    const { startedAt, before } = run.current;
+    const clip: Waiting = {
+      id: uuid(), user_id: me.id, kind, media, cover, focus: focus.trim(), duration_s: Math.min(86400, Math.round(before)),
+      local_date: dayOf(new Date(startedAt)), recorded_at: startedAt,
+    };
+    try {
+      await keep(clip);
+      draft.clear();
+      setSaved(clip);
+      setStage('saved');
+    } catch (e) {
+      toast(e as Error);
+      setStage(kind === 'photo' ? 'ready' : 'paused');
+    }
+  };
+  const again = () => {
+    lapse.current = new Lapse();
+    run.current = { before: 0, since: 0, startedAt: '', busy: false };
+    setElapsed(0);
+    setFocus('');
+    setSaved(null);
+    setCameraReady(false);
+    setStage('ready');
   };
   const discard = () => {
     draft.clear();
@@ -145,23 +184,9 @@ export default function Record() {
     else setSheet('discard');
   };
 
-  if (stage === 'posted') return <Posted />;
-  if (stage === 'review')
-    return (
-      <Review
-        kind={mode === 'photo' ? 'photo' : 'timelapse'} focus={focus} lapse={lapse.current} photo={photo.current}
-        seconds={run.current.before} startedAt={run.current.startedAt}
-        onFocus={setFocus}
-        onDiscard={discard}
-        onBack={() => setStage(mode === 'photo' ? 'ready' : 'paused')}
-        onPosted={() => {
-          draft.clear();
-          setStage('posted');
-        }}
-      />
-    );
+  if (stage === 'saved' && saved) return <Saved key={saved.id} clip={saved} onAgain={again} />;
 
-  const live = stage === 'filming' || stage === 'paused';
+  const live = stage === 'filming' || stage === 'paused' || (stage === 'saving' && mode === 'timelapse');
   return (
     <OnMedia>
     <StatusBar style="light" />
@@ -197,10 +222,10 @@ export default function Record() {
         {live ? (
           <>
             <T kind="clock">{clock(elapsed)}</T>
-            {stage === 'paused' && <T kind="strong">Paused</T>}
+            {stage !== 'filming' && <T kind="strong">{stage === 'saving' ? 'Saving' : 'Paused'}</T>}
             <View style={s.controls}>
               <Round icon="moon" label="Dim the screen" onPress={() => setDark(true)} />
-              <Pressable accessibilityRole="button" accessibilityLabel={stage === 'filming' ? 'Pause' : 'Resume'} onPress={stage === 'filming' ? pause : film} style={s.shutter}>
+              <Pressable accessibilityRole="button" accessibilityLabel={stage === 'filming' ? 'Pause' : 'Resume'} disabled={stage === 'saving'} onPress={stage === 'filming' ? pause : film} style={s.shutter}>
                 <Icon name={stage === 'filming' ? 'pause' : 'play'} size={40} tint={color.textPrimary} filled />
               </Pressable>
               <Round icon="check" label="Finish clip" onPress={finish} />
@@ -211,7 +236,7 @@ export default function Record() {
             <T style={{ textAlign: 'center' }}>
               {mode === 'timelapse' ? 'Prop your phone up and get to work. An hour becomes about ten seconds.' : 'One photo keeps your streak going.'}
             </T>
-            <Pressable accessibilityRole="button" accessibilityLabel={mode === 'timelapse' ? 'Start filming' : 'Take photo'} disabled={!cameraReady || !loadedDraft} onPress={start} style={({ pressed }) => [s.shutter, (!cameraReady || pressed) && { opacity: 0.6 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={mode === 'timelapse' ? 'Start filming' : 'Take photo'} disabled={!cameraReady || !loadedDraft || stage === 'saving'} onPress={start} style={({ pressed }) => [s.shutter, (!cameraReady || pressed) && { opacity: 0.6 }]}>
               {mode === 'timelapse' ? <View style={s.shutterHub} /> : <Icon name="camera" size={32} tint={color.textPrimary} />}
             </Pressable>
             <View style={{ flexDirection: 'row' }}>
@@ -239,7 +264,7 @@ export default function Record() {
         </View>
       </Sheet>
       <Sheet open={sheet === 'discard'} onClose={() => setSheet(null)} title="Leave this clip?">
-        <Row icon="check" title="Finish and post it" onPress={() => {
+        <Row icon="check" title="Finish and save it" onPress={() => {
           setSheet(null);
           finish();
         }} />
@@ -261,89 +286,57 @@ function Round({ icon, label, onPress }: { icon: 'moon' | 'check'; label: string
   );
 }
 
-function Review({ kind, focus, lapse, photo, seconds, startedAt, onFocus, onDiscard, onBack, onPosted }: {
-  kind: 'timelapse' | 'photo'; focus: string; lapse: Lapse; photo: Uint8Array | null; seconds: number; startedAt: string;
-  onFocus(text: string): void; onDiscard(): void; onBack(): void; onPosted(): void;
-}) {
-  const { top, bottom } = useSafeAreaInsets();
-  const [caption, setCaption] = useState('');
-  const [visibility, setVisibility] = useState<'friends' | 'private'>('friends');
-  const [busy, setBusy] = useState(false);
-  const timer = useRef<{ show(i: number): void }>(null);
-  const frames = lapse.frames;
-  const [preview] = useState(() => (photo ? `data:image/jpeg;base64,${toBase64(photo)}` : ''));
-
-  const post = async () => {
-    setBusy(true);
-    try {
-      await api.createPost({
-        kind, workout: focus.trim(), caption: caption.trim(), visibility, duration_s: Math.round(seconds),
-        media: kind === 'photo' ? photo! : pack(frames),
-        cover: kind === 'photo' ? photo! : frames[Math.floor(frames.length / 2)].jpeg,
-        local_date: dayOf(new Date(startedAt)),
-      });
-      await queries.invalidateQueries({ queryKey: ['crew'] });
-      refresh('posts');
-      onPosted();
-    } catch (e) {
-      toast(e as Error);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <OnMedia>
-    <StatusBar style="light" />
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: color.media }}>
-      {kind === 'photo' ? <Image source={{ uri: preview }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
-        <Flipbook frames={frames} playing onFrame={(i) => timer.current?.show(i)} />
-      )}
-      <Shade up style={[s.shade, { top: 0 }]} />
-      <Shade style={[s.shade, { bottom: 0, height: 480 }]} />
-      <View style={[s.top, { paddingTop: top + space.s }]}>
-        <IconButton name="back" label={kind === 'photo' ? 'Retake' : 'Keep filming'} onPress={onBack} size={34} />
-        <View style={{ flex: 1 }} />
-        <IconButton name="trash" label="Throw it away" onPress={onDiscard} />
-      </View>
-      <View style={{ flex: 1 }} />
-      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }} contentContainerStyle={{ padding: space.l, paddingBottom: bottom + space.l, gap: space.m }}>
-        {kind === 'timelapse' && <Timer ref={timer} frames={frames} total={Math.round(seconds)} />}
-        <Field label={ASK} value={focus} onChangeText={onFocus} maxLength={MAX_FOCUS} placeholder="Optional" />
-        <Field label="Caption" value={caption} onChangeText={setCaption} maxLength={200} placeholder="How did it go?" />
-        <View style={{ flexDirection: 'row', gap: space.s }}>
-          {(['friends', 'private'] as const).map((v) => (
-            <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: visibility === v }} onPress={() => setVisibility(v)} style={[s.who, visibility === v && { backgroundColor: color.accentSoft, borderColor: color.textPrimary }]}>
-              <Icon name={v === 'friends' ? 'crew' : 'lock'} size={20} tint={color.textPrimary} />
-              <T kind="strong" tint={color.textPrimary}>{v === 'friends' ? 'Friends' : 'Only me'}</T>
-            </Pressable>
-          ))}
-        </View>
-        <Button title="Post" onPress={post} busy={busy} />
-      </ScrollView>
-    </KeyboardAvoidingView>
-    </OnMedia>
-  );
-}
-
-/** The payoff: today's dot fills in and the streak goes up. */
-function Posted() {
+/** The clip is already safe here. What is left is optional. */
+function Saved({ clip, onAgain }: { clip: Waiting; onAgain(): void }) {
   const { top, bottom } = useSafeAreaInsets();
   const member = useMember(useMe().id);
-  if (!member) return null;
-  const { week, streak } = summary(member);
+  const streak = useStreak();
+  const [focus, setFocus] = useState(clip.focus);
+  const [frames] = useState(() => (clip.kind === 'photo' ? [{ t: 0, jpeg: clip.media }] : unpack(clip.media.slice().buffer as ArrayBuffer)));
+  const saved = useRef(clip.focus);
+  const keepFocus = async () => {
+    const text = focus.trim();
+    if (text === saved.current) return;
+    saved.current = text;
+    if (!(await editWaiting(clip.id, text))) await api.setFocus(clip.id, text);
+    refresh('clips');
+  };
+  const leave = async (go: () => void) => {
+    try {
+      await keepFocus();
+      go();
+    } catch (e) {
+      saved.current = clip.focus;
+      toast(e as Error);
+    }
+  };
+  // The upload may not be done yet, but today counts from now.
+  const week = weekOf({ trained: [...(member?.trained ?? []), clip.local_date] }, today());
+  const alive = member?.trained.includes(clip.local_date);
+  const current = (streak?.current ?? 0) + (alive ? 0 : 1);
+
   return (
-    <View style={{ flex: 1, padding: space.xl, paddingTop: top + space.xl, paddingBottom: bottom + space.xl, backgroundColor: color.background }}>
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: color.background }} contentContainerStyle={{ flexGrow: 1, padding: space.xl, paddingTop: top + space.xl, paddingBottom: bottom + space.xl, gap: space.xl }}>
       <View style={{ flex: 1, justifyContent: 'center', gap: space.xl }}>
-        <T kind="display" accessibilityRole="header">{streak > 1 ? `${streak} day streak` : 'Posted'}</T>
-        <WeekDots week={week} size={40} />
-        <T>{streak > 1 ? 'Come back tomorrow to keep it going.' : 'Post again tomorrow to start a streak.'}</T>
+        <View style={s.preview}><Flipbook frames={frames} playing /></View>
+        <View style={{ gap: space.xs }}>
+          <T kind="title" accessibilityRole="header" style={{ textAlign: 'center' }}>Saved to {clip.local_date === today() ? 'today' : 'yesterday'}</T>
+          <T style={{ textAlign: 'center' }}>{current > 1 ? `${current} day streak. ` : ''}Your clips become one video, and you choose when to post it.</T>
+        </View>
+        <WeekDots week={week} />
+        <Field label={ASK} value={focus} onChangeText={setFocus} maxLength={MAX_FOCUS} placeholder="Optional" onSubmitEditing={() => keepFocus().catch(toast)} />
       </View>
-      <Button title="Done" onPress={goBack} />
-    </View>
+      <View style={{ gap: space.s }}>
+        <Button title="Done" onPress={() => leave(goBack)} />
+        <Button kind="quiet" title="Review and post" onPress={() => leave(() => router.replace({ pathname: '/day/[date]', params: { date: clip.local_date } }))} />
+        <Button kind="quiet" title="Record another" onPress={() => leave(onAgain)} />
+      </View>
+    </ScrollView>
   );
 }
 
 const s = StyleSheet.create({
+  preview: { alignSelf: 'center', width: 162, height: 288, borderRadius: radius.card, overflow: 'hidden', backgroundColor: color.media },
   shade: { position: 'absolute', left: 0, right: 0, height: 220 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.s },
   focus: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: 44, paddingHorizontal: space.m, borderRadius: radius.button, backgroundColor: color.onMediaFill },
@@ -355,5 +348,4 @@ const s = StyleSheet.create({
   round: { width: 58, height: 58, borderRadius: radius.round, backgroundColor: color.onMediaFill, alignItems: 'center', justifyContent: 'center' },
   mode: { paddingHorizontal: space.m, minHeight: 44, justifyContent: 'center' },
   dark: { ...StyleSheet.absoluteFill, backgroundColor: color.media, alignItems: 'center', justifyContent: 'center', gap: space.s },
-  who: { flex: 1, flexDirection: 'row', gap: space.s, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.button, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface },
 });

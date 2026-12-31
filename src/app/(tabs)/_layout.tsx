@@ -1,10 +1,12 @@
 import { router, Tabs } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { refresh, useChats, useNotices } from '@/lib/data';
 import { draft } from '@/lib/draft';
+import { send } from '@/lib/outbox';
+import { closeDays } from '@/lib/postDay';
 import { pendingInvite } from '@/lib/session';
 import type { IconName } from '@/ui/icons';
 import { Icon, Pop, T, Tag, toast } from '@/ui/kit';
@@ -36,6 +38,29 @@ export default function TabsLayout() {
       }
       if (await draft.load()) router.push('/record');
     })();
+  }, []);
+
+  // The website loads each screen when it is first opened. Fetch filming ahead of time, so it still opens with no connection.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const timer = setTimeout(() => Promise.all([import('../record'), import('../day/[date]')]).catch(() => {}), 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Whenever the app opens or comes back online: upload what is waiting, then post finished days for people who asked for that.
+  useEffect(() => {
+    const go = () => closeDays().then((n) => n && toast(n === 1 ? 'Your finished day was posted.' : `${n} finished days were posted.`));
+    go();
+    const timer = setInterval(send, 60_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') go();
+    });
+    if (Platform.OS === 'web') addEventListener('online', go);
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+      if (Platform.OS === 'web') removeEventListener('online', go);
+    };
   }, []);
 
   return (

@@ -1,7 +1,8 @@
 // The same API as supabase.ts, on made-up people kept in memory. Used when no
 // Supabase keys are set, to click through the app without any setup.
 import { addDays, mondayOf, today, weekday } from './dates';
-import { type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation } from './types';
+import { type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings } from './types';
+import { longestOf, streakOf } from './stats';
 import { uuid } from './uuid';
 
 const ME = 'me';
@@ -42,6 +43,7 @@ export function demoApi(): Api {
 
   const post = (id: string, p: Profile, workout: string, clip: string, caption: string, minutes: number, h: number, props: number): Post => ({
     id, user_id: p.id, kind: 'timelapse', media_path: `${id}.ktl`, cover_path: `${id}.jpg`, workout, caption,
+    music: id === 'p1' ? { track: 'heavy-set', start: 0, volume: 0.7 } : null,
     duration_s: minutes * 60, visibility: 'friends', local_date: now, created_at: hoursAgo(h),
     username: p.username, name: p.name, avatar_path: null, prop_count: props, comment_count: 0, propped: false,
     mediaUrl: `${process.env.EXPO_BASE_URL ?? ''}/demo/${clip}.ktl`, coverUrl: `${process.env.EXPO_BASE_URL ?? ''}/demo/${clip}.jpg`,
@@ -51,6 +53,8 @@ export function demoApi(): Api {
     post('p2', people[2], 'Full body', 'press', 'Almost skipped. Deon nudged me at 6am', 48, 9, 6),
     post('p3', people[1], 'Lower', 'deadlift', 'Belt stayed in the bag today', 62, 26, 3),
   ];
+  let clips: (Clip & { url: string })[] = [];
+  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends' };
   let comments: Comment[] = [
     { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), parent_id: null, pinned: false, author: people[1] },
     { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), parent_id: null, pinned: true, author: people[0] },
@@ -102,6 +106,7 @@ export function demoApi(): Api {
     },
     async changePassword() {},
 
+    userId: () => ME,
     updated: async () => true,
 
     async me() {
@@ -137,12 +142,50 @@ export function demoApi(): Api {
       });
       if (!m.trained.includes(row.local_date)) m.trained.push(row.local_date);
     },
+    hasDaily: async () => true,
+    clips: async () => clips.map(({ url: _, ...c }) => c),
+    async saveClip({ media, cover, ...c }) {
+      if (clips.some((x) => x.id === c.id)) return;
+      clips.push({ ...c, media_path: `${c.id}.ktl`, cover_path: `${c.id}.jpg`, state: 'new', place: null, coverUrl: show(cover, 'image/jpeg'), url: show(media, 'application/octet-stream') });
+      const m = need().me;
+      if (!m.trained.includes(c.local_date)) m.trained.push(c.local_date);
+    },
+    async setFocus(id, focus) {
+      clips = clips.map((c) => (c.id === id ? { ...c, focus } : c));
+    },
+    async deleteClip(gone) {
+      clips = clips.filter((c) => c.id !== gone.id);
+      need().me.trained = [...new Set(clips.map((c) => c.local_date))];
+    },
+    clipUrl: async (c) => clips.find((x) => x.id === c.id)!.url,
+    dailyOn: async (day) => view(posts.filter((p) => p.user_id === ME && p.daily && p.local_date === day))[0] ?? null,
+    async postDaily(d) {
+      const p = need().mine;
+      const old = posts.find((x) => x.user_id === ME && x.daily && x.local_date === d.day);
+      if ((old?.media_path ?? null) !== (d.before?.media_path ?? null)) return false;
+      const id = uuid();
+      const now = { media_path: `${id}.ktl`, cover_path: `${id}.jpg`, mediaUrl: show(d.media, 'application/octet-stream'), coverUrl: show(d.cover, 'image/jpeg'), workout: d.focus, caption: d.caption, duration_s: d.duration_s, visibility: d.visibility, music: d.music };
+      if (old) posts = posts.map((x) => (x === old ? { ...x, ...now } : x));
+      else posts.push({ id, user_id: ME, kind: 'timelapse', local_date: d.day, created_at: new Date().toISOString(), username: p.username, name: p.name, avatar_path: p.avatar_path, prop_count: 0, comment_count: 0, propped: false, daily: true, ...now });
+      clips = clips.map((c) => ({ ...c, state: d.use.includes(c.id) ? 'posted' : d.skip.includes(c.id) ? 'left_out' : c.state, place: d.use.includes(c.id) ? d.use.indexOf(c.id) + 1 : null }));
+      return true;
+    },
+    settings: async () => ({ ...settings }),
+    saveSettings: async (change) => (settings = { ...settings, ...change }),
+    async streak() {
+      const m = need().me;
+      return { current: streakOf(m, today()), longest: longestOf(m), repair: null, repairs_left: 1 };
+    },
+    async repairStreak() {
+      throw new Error('There is no streak to repair right now.');
+    },
     async updatePost(id, change) {
       posts = posts.map((p) => (p.id === id ? { ...p, ...change } : p));
     },
     async deletePost(gone) {
       posts = posts.filter((p) => p.id !== gone.id);
-      if (me) me.trained = posts.filter((p) => p.user_id === ME).map((p) => p.local_date);
+      if (gone.daily) clips = clips.filter((c) => c.local_date !== gone.local_date || c.state !== 'posted');
+      if (me) me.trained = [...new Set([...posts.filter((p) => p.user_id === ME && !p.daily), ...clips].map((p) => p.local_date))];
     },
     async setProp(id, on) {
       posts = posts.map((p) => (p.id === id && p.propped !== on ? { ...p, propped: on, prop_count: p.prop_count + (on ? 1 : -1) } : p));

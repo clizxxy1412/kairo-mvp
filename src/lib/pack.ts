@@ -2,13 +2,16 @@
 //   'KTL1' | header length (uint32 LE) | header JSON | frame bytes…
 // One file means one upload, one download, and playback without a video encoder,
 // so it behaves the same in a browser and in the iOS app.
-export type Frame = { t: number; jpeg: Uint8Array };
+//
+// The header may also say how many frames to hold a picture for, which is how a
+// photo stays on screen without being stored many times.
+export type Frame = { t: number; jpeg: Uint8Array; hold?: number };
 
 const MAGIC = 0x314c544b; // 'KTL1'
 
 export function pack(frames: Frame[]): Uint8Array {
   const header = new TextEncoder().encode(
-    JSON.stringify({ t: frames.map((f) => Math.round(f.t)), size: frames.map((f) => f.jpeg.length) }),
+    JSON.stringify({ t: frames.map((f) => Math.round(f.t)), size: frames.map((f) => f.jpeg.length), ...(frames.some((f) => f.hold) && { hold: frames.map((f) => f.hold ?? 1) }) }),
   );
   const out = new Uint8Array(8 + header.length + frames.reduce((n, f) => n + f.jpeg.length, 0));
   const view = new DataView(out.buffer);
@@ -27,12 +30,12 @@ export function unpack(buf: ArrayBuffer): Frame[] {
   const view = new DataView(buf);
   if (buf.byteLength < 8 || view.getUint32(0, true) !== MAGIC) throw new Error('This clip is damaged');
   const start = 8 + view.getUint32(4, true);
-  const { t, size } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, start - 8)));
+  const { t, size, hold } = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, start - 8)));
   let at = start;
-  return size.map((n: number, i: number) => {
+  return size.flatMap((n: number, i: number) => {
     const jpeg = new Uint8Array(buf, at, n);
     at += n;
-    return { t: t[i], jpeg };
+    return Array.from({ length: hold?.[i] ?? 1 }, () => ({ t: t[i], jpeg }));
   });
 }
 

@@ -12,6 +12,8 @@ import { openPerson } from './nav';
 import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostSheets';
 import { useCanShare } from './ShareSheet';
 import { color, space } from './theme';
+import { MusicLine } from './MusicLine';
+import { setMuted, useMusic, useMuted } from './useMusic';
 
 export function PostView({ post, height, active, near }: { post: Post; height: number; active: boolean; near: boolean }) {
   const canShare = useCanShare(post);
@@ -26,6 +28,9 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
   useEffect(() => {
     if (!active) setPaused(false);
   }, [active]);
+
+  const muted = useMuted();
+  useMusic(post.music, active && !paused && !sheet && !muted && !!clip.data);
 
   const prop = (on: boolean) => {
     giveProp(post, on);
@@ -69,6 +74,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
           <T kind="strong">{post.name} <T kind="small" dim>{ago(post.created_at)}</T></T>
         </Pressable>
         {!!post.caption && <T numberOfLines={3}>{post.caption}</T>}
+        {post.music && <MusicLine music={post.music} />}
       </View>
 
       <View style={s.rail}>
@@ -78,6 +84,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
         <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => prop(!post.propped)} />
         <Action icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
         {canShare && <Action icon="share" label="Share" onPress={() => setSheet('share')} />}
+        {post.music && <Action icon={muted ? 'mute' : 'sound'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={() => setMuted(!muted)} />}
         <Action icon="more" label="More" onPress={() => setSheet('menu')} />
       </View>
 

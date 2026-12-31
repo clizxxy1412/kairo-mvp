@@ -1,7 +1,7 @@
 import { addDays, mondayOf, type Day } from './dates.ts';
 
-/** `trained` holds every day with at least one post, private ones too. Any kind counts. */
-export type Active = { trained: Day[] };
+/** `trained` holds every day with at least one clip, private ones too. Any kind counts. */
+export type Active = { trained: Day[]; streak?: { current: number } };
 export type Week = { days: { day: Day; active: boolean }[]; done: number };
 
 export function weekOf(r: Active, anyDay: Day): Week {
@@ -11,7 +11,7 @@ export function weekOf(r: Active, anyDay: Day): Week {
   return { days, done: days.filter((d) => d.active).length };
 }
 
-/** Days in a row up to now. Today still has time, so a streak that reaches yesterday is alive. */
+/** Days in a row up to now, for the demo and for a database that does not count them yet. Today still has time, so a streak that reaches yesterday is alive. */
 export function streakOf(r: Active, today: Day): number {
   const active = new Set(r.trained);
   let day = active.has(today) ? today : addDays(today, -1);
@@ -37,7 +37,7 @@ export type Placed<M> = { m: M; week: Week; streak: number; place: number | null
 /** The crew in order of days active in one week. Equal weeks share a place, and nobody is placed on zero days. */
 export function rank<M extends Active>(crew: M[], anyDay: Day, today: Day): Placed<M>[] {
   const rows = crew
-    .map((m) => ({ m, week: weekOf(m, anyDay), streak: streakOf(m, today) }))
+    .map((m) => ({ m, week: weekOf(m, anyDay), streak: m.streak?.current ?? streakOf(m, today) }))
     .sort((a, b) => b.week.done - a.week.done || b.streak - a.streak);
   return rows.map((r) => ({ ...r, place: r.week.done ? rows.findIndex((x) => x.week.done === r.week.done) + 1 : null }));
 }
