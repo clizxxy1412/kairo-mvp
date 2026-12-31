@@ -1,10 +1,10 @@
-// Turns a timelapse into a video file with the timer and Kairo's name on it, to
+// Turns a timelapse into a video file with the timer and the app's name on it, to
 // post on TikTok or Instagram. Runs on the phone, so it costs no server time.
 import { color, font } from '@/ui/theme';
+import { APP_NAME } from './brand';
 import { clock } from './dates';
 import type { ClipInfo, Exported } from './exportClip';
 import { FPS, type Frame } from './pack';
-import { colorOf } from './workouts';
 
 const TYPES = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
 const pickType = () => (typeof MediaRecorder === 'undefined' ? undefined : TYPES.find((t) => MediaRecorder.isTypeSupported(t)));
@@ -22,22 +22,18 @@ export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Expor
   const draw = (i: number) => {
     g.drawImage(images[i], 0, 0, c.width, c.height);
     const shade = g.createLinearGradient(0, 900, 0, 1280);
-    shade.addColorStop(0, '#00000000');
-    shade.addColorStop(1, '#000000CC');
+    shade.addColorStop(0, color.clear);
+    shade.addColorStop(1, color.mediaShade);
     g.fillStyle = shade;
     g.fillRect(0, 900, c.width, 380);
-    g.fillStyle = color.chalk;
-    g.font = `120px ${font.heavy}`;
+    g.fillStyle = color.onMedia;
+    g.font = `104px ${font.bold}`;
     g.fillText(clock(frames[i].t), 44, 1150);
-    g.font = `44px ${font.bold}`;
-    g.fillText(info.workout, 82, 1220);
+    g.font = `38px ${font.semibold}`;
+    g.fillText(info.workout, 46, 1220);
     g.textAlign = 'right';
-    g.fillText('Kairo', 676, 1220);
+    g.fillText(APP_NAME, 676, 1220);
     g.textAlign = 'left';
-    g.fillStyle = colorOf(info.workout);
-    g.beginPath();
-    g.arc(60, 1205, 13, 0, 7);
-    g.fill();
   };
   draw(0);
 
@@ -63,7 +59,7 @@ export async function exportClip(frames: Frame[], info: ClipInfo): Promise<Expor
   images.forEach((i) => i.close());
 
   const plain = type.split(';')[0];
-  const file = new File(parts, `kairo-${info.workout.toLowerCase().replace(/\W+/g, '-')}.${plain.split('/')[1]}`, { type: plain });
+  const file = new File(parts, `${APP_NAME.toLowerCase()}-${info.workout.toLowerCase().replace(/\W+/g, '-')}.${plain.split('/')[1]}`, { type: plain });
   return {
     file,
     async share() {

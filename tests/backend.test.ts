@@ -51,6 +51,27 @@ test('usernames are unique and well formed', async () => {
   assert.equal((await cat.db.from('profiles').select('name').eq('id', ann.id).single()).data!.name, 'ann');
 });
 
+test('username availability, reserved names, and two people at once', async () => {
+  const status = async (u: User, wanted: string) => (await u.db.rpc('username_status', { wanted })).data;
+  assert.equal(await status(cat, `ann_${tag}`), 'taken');
+  assert.equal(await status(ann, `ann_${tag}`), 'free');
+  assert.equal(await status(cat, `free_${tag}`), 'free');
+  for (const bad of ['ab', 'Ann', 'a'.repeat(21), 'has space', '']) assert.equal(await status(cat, bad), 'invalid');
+  for (const no of ['admin', 'adm1n', '_ad_min_', 'support99', 'repeat', 'r3peat', 'repeat_app', 'repeat_support', 'team_repeat', 'kairo', 'verified']) assert.equal(await status(cat, no), 'reserved', no);
+  for (const yes of ['repeat_reps', 'modern_lifts', 'teammate', 'adminton', 'helper_joe']) assert.equal(await status(cat, yes), 'free', yes);
+  refused(await anon.rpc('username_status', { wanted: 'someone' }));
+
+  const rename = (u: User, username: string) => u.db.from('profiles').update({ username }).eq('id', u.id);
+  refused(await rename(cat, 'repeat_support'));
+  refused(await cat.db.from('profiles').upsert({ id: cat.id, name: 'cat', username: 'admin' }));
+  for (let i = 0; i < 5; i++) {
+    const both = await Promise.all([rename(bob, `race${i}_${tag}`), rename(cat, `race${i}_${tag}`)]);
+    assert.equal(both.filter((r) => r.error).length, 1);
+    assert.match(both.find((r) => r.error)!.error!.message, /profiles_username_key/);
+  }
+  for (const u of [bob, cat]) assert.ifError((await rename(u, `${u.name}_${tag}`)).error);
+});
+
 test('split: day one can be corrected, bad splits are refused', async () => {
   assert.equal((await ann.db.rpc('save_split', { new_days: PPL, today: day })).data, day);
   assert.equal((await ann.db.rpc('save_split', { new_days: PPL, today: day })).data, day);

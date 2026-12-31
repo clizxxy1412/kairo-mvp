@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "Kairo",
+    "name": "%APP_NAME%",
     "slug": "kairo",
     "scheme": "kairo",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0D0D0F",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FAF9F6",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.kairo.gym",
@@ -18,7 +18,7 @@
     "android": {
       "package": "app.kairo.gym",
       "adaptiveIcon": {
-        "backgroundColor": "#0D0D0F",
+        "backgroundColor": "#FAF9F6",
         "foregroundImage": "./assets/icon.png"
       }
     },
@@ -34,7 +34,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Kairo films a timelapse of your workout so your friends can see you showed up.",
+          "cameraPermission": "%APP_NAME% films a timelapse of your workout so your friends can see you showed up.",
           "recordAudioAndroid": false,
           "microphonePermission": false
         }
@@ -42,7 +42,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Kairo uses the photo you pick as your profile picture.",
+          "photosPermission": "%APP_NAME% uses the photo you pick as your profile picture.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -50,8 +50,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/icon.png",
-          "backgroundColor": "#0D0D0F",
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#FAF9F6",
           "imageWidth": 160
         }
       ],

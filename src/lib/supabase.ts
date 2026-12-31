@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { today } from './dates';
-import { PAGE, type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation } from './types';
+import { PAGE, type Api, type Chat, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -118,6 +118,12 @@ export function supabaseApi(url: string, key: string): Api {
         db.from('splits').select('effective_from').eq('user_id', my()).limit(1),
       ]);
       return { profile: ok(profile) as Profile | null, hasSplit: (ok(splits) ?? []).length > 0 };
+    },
+    async usernameStatus(wanted) {
+      const r = await db.rpc('username_status', { wanted });
+      // The site can go live before the database is updated.
+      if (r.error?.code === 'PGRST202') return 'unknown';
+      return ok(r) as UsernameStatus;
     },
     async createProfile(p) {
       ok(await db.from('profiles').insert({ id: my(), ...p }));

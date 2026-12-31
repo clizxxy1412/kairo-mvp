@@ -1,8 +1,9 @@
-<!-- App icon: the end of a loaded bar. -->
-<body style="margin:0;background:#000"><svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
-<rect width="1024" height="1024" fill="#000"/><rect x="0" y="470" width="1024" height="84" fill="#9AA1A9"/>
-<rect x="150" y="372" width="62" height="280" rx="12" fill="#E9E7E1"/>
-<rect x="240" y="190" width="176" height="644" rx="44" fill="#E0262D"/><rect x="240" y="190" width="46" height="644" rx="23" fill="#fff" opacity=".2"/>
-<rect x="440" y="190" width="176" height="644" rx="44" fill="#2B6FE0"/><rect x="440" y="190" width="46" height="644" rx="23" fill="#fff" opacity=".2"/>
-<rect x="640" y="190" width="176" height="644" rx="44" fill="#F5BE16"/><rect x="640" y="190" width="46" height="644" rx="23" fill="#fff" opacity=".25"/>
-</svg></body>
+<!-- App icon: the plate and fork from inside the logo's "p". The same drawing as Mark in src/ui/Logo.tsx. -->
+<!-- Open at 1024x1024 and screenshot. ?bare leaves the background out, for the splash screen and Android. -->
+<body style="margin:0"><svg width="1024" height="1024" viewBox="0 0 160 160" xmlns="http://www.w3.org/2000/svg" style="--cut:#FAF9F6">
+<rect id="bg" width="160" height="160" fill="#FAF9F6"/>
+<g transform="translate(30 30)"><circle cx="50" cy="50" r="50" fill="#171717"/>
+<path d="M70.6 20.5A36 36 0 0 1 84.8 59.3M29.4 20.5A36 36 0 0 0 15.2 59.3" stroke="#FAF9F6" stroke-width="6" stroke-linecap="round" fill="none"/>
+<circle cx="50" cy="45" r="10.7" fill="#FAF9F6"/>
+<path fill="#FAF9F6" d="M36.75 70a2.75 2.75 0 0 1 5.5 0V81a2.5 2.5 0 0 0 5 0V70a2.75 2.75 0 0 1 5.5 0V81a2.5 2.5 0 0 0 5 0V70a2.75 2.75 0 0 1 5.5 0V79C63.25 89 54.5 88 54.5 98V101H45.5V98C45.5 88 36.75 89 36.75 79Z"/></g>
+</svg><script>if(location.search==='?bare')bg.remove()</script></body>

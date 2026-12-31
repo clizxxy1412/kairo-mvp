@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/dates.ts';
 import { Lapse, pack, unpack } from '../src/lib/pack.ts';
 import { consistencyOf, crewTotal, planFor, rank, streakOf, weekOf } from '../src/lib/stats.ts';
 import { threads } from '../src/lib/threads.ts';
 import type { Comment } from '../src/lib/types.ts';
-import { cleanDays, colorOf } from '../src/lib/workouts.ts';
+import { color } from '../src/ui/theme.ts';
+import { cleanDays } from '../src/lib/workouts.ts';
 
 // 2026-12-21 is a Monday.
 const ppl = { from: '2026-12-07', days: ['Push', null, 'Pull', null, 'Legs', null, null] };
@@ -80,11 +82,8 @@ test('ranking goes by share of your own split, and equal shares share a place', 
   assert.deepEqual(crewTotal(rank([who('extra', ppl, 5), who('none', ppl, 0)], '2026-12-26', '2026-12-26').map((r) => r.week)), { done: 3, target: 6 });
 });
 
-test('typed splits are tidied and coloured', () => {
+test('typed splits are tidied', () => {
   assert.deepEqual(cleanDays([' Chest  and tris ', 'legs', 'Rest', '', '  ', null, 'off']), ['Chest and tris', 'Legs', null, null, null, null, null]);
-  assert.equal(colorOf('Chest and tris'), colorOf('Chest'));
-  assert.equal(colorOf('Glutes and core'), colorOf('Legs'));
-  assert.equal(colorOf('Yoga'), colorOf('Arms'));
 });
 
 test('inbox groups and workout lengths', () => {
@@ -97,4 +96,31 @@ test('the pinned thread comes first and replies stay under their comment', () =>
   const c = (id: string, parent_id: string | null = null, pinned = false) => ({ id, parent_id, pinned }) as Comment;
   const list = threads([c('a'), c('b', null, true), c('a1', 'a'), c('b1', 'b'), c('x1', 'hidden')]);
   assert.deepEqual(list.map((t) => [t.top.id, ...t.replies.map((r) => r.id)]), [['b', 'b1'], ['a', 'a1'], ['x1']]);
+});
+
+const files = (dir: string): string[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(`${dir}/${f.name}`) : /\.tsx?$/.test(f.name) ? [`${dir}/${f.name}`] : []));
+const linesOf = (paths: string[]) => paths.flatMap((p) => fs.readFileSync(p, 'utf8').split('\n').map((line, i) => ({ line, at: `${p}:${i + 1}: ${line.trim()}` })));
+
+test('screens take colours, type, spacing and corners from the design tokens', () => {
+  const raw = /#[0-9a-f]{3,8}\b(?!\w)|fontSize: *\d|lineHeight: *\d|borderRadius: *\d|\b(padding\w*|margin\w*|gap): *-?[1-9]/i;
+  const found = linesOf([...files('src/app'), ...files('src/ui').filter((p) => p !== 'src/ui/theme.ts')]).filter((l) => raw.test(l.line));
+  assert.deepEqual(found.map((l) => l.at), []);
+});
+
+test('text colours are readable', () => {
+  const light = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  for (const back of [color.background, color.surface, color.accent, color.accentSoft]) assert.ok(contrast(color.textPrimary, back) >= 4.5);
+  for (const ink of [color.danger, color.success]) for (const back of [color.background, color.surface]) assert.ok(contrast(ink, back) >= 4.5);
+});
+
+test('the old name is nowhere people can see it', () => {
+  const seen = linesOf([...files('src'), 'app.config.ts']).filter((l) => /kairo/i.test(l.line) && !/^\s*(\/\/|\*)/.test(l.line));
+  // Storage keys on people's phones, the build setting and the repository's address.
+  assert.deepEqual(seen.filter((l) => !/'kairo-draft'|'kairo\.invite'|KAIRO_BASE_URL|github\.com|kairo\)\$/.test(l.line)).map((l) => l.at), []);
+  for (const f of ['public/index.html', 'public/manifest.json']) assert.doesNotMatch(fs.readFileSync(f, 'utf8').replace('"id": "kairo"', ''), /kairo/i);
 });

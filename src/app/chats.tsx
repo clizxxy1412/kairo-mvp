@@ -6,10 +6,10 @@ import { refresh, useChats } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Chat } from '@/lib/types';
-import { Avatar, Button, Empty, Failed, Field, Header, IconButton, Loading, Pop, Sheet, T, toast } from '@/ui/kit';
+import { Avatar, Button, Empty, Failed, Field, Header, IconButton, Loading, Pop, Sheet, T, Tag, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
-import { color, plate } from '@/ui/theme';
+import { color, space } from '@/ui/theme';
 
 export default function Chats() {
   const me = useMe();
@@ -52,23 +52,23 @@ export default function Chats() {
             <Pop key={c.id} accessibilityRole="link" onPress={() => router.push({ pathname: '/chat/[id]', params: { id: c.id } })} style={s.row}>
               <View style={{ width: 52, height: 48 }}>
                 {c.members.filter((m) => m.id !== me.id).slice(0, 2).map((m, i) => (
-                  <View key={m.id} style={{ position: 'absolute', left: i * 16, top: i * 12 }}><Avatar person={m} size={36} ring={i ? color.black : undefined} /></View>
+                  <View key={m.id} style={{ position: 'absolute', left: i * 16, top: i * 12 }}><Avatar person={m} size={36} ring={i ? color.background : undefined} /></View>
                 ))}
               </View>
               <View style={{ flex: 1 }}>
                 <T kind="heading" numberOfLines={1}>{c.name}</T>
-                <T dim={!c.unread} numberOfLines={1}>{preview(c)}</T>
+                <T kind={c.unread ? 'strong' : 'body'} numberOfLines={1}>{preview(c)}</T>
               </View>
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
+              <View style={{ alignItems: 'flex-end', gap: space.xs }}>
                 {c.last && <T kind="small" dim>{ago(c.last.created_at)}</T>}
-                {c.unread > 0 && <View style={s.count}><T kind="small">{c.unread > 99 ? '99+' : c.unread}</T></View>}
+                {c.unread > 0 && <Tag title={c.unread > 99 ? '99+' : String(c.unread)} />}
               </View>
             </Pop>
           ))}
         </ScrollView>
       )}
       <Sheet open={open} onClose={() => setOpen(false)} title="New chat">
-        <View style={{ padding: 16, gap: 16 }}>
+        <View style={{ padding: space.l, gap: space.l }}>
           <Field label="Chat name" value={name} onChangeText={setName} maxLength={40} placeholder="Morning crew" />
           <PeoplePicker picked={people} onChange={setPeople} />
           <Button title="Start chat" busy={busy} disabled={!name.trim() || !people.length} onPress={start} />
@@ -79,6 +79,5 @@ export default function Chats() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  count: { minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: plate.red, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m },
 });

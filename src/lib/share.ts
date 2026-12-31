@@ -1,13 +1,14 @@
 import { Platform, Share } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from './api';
+import { APP_NAME } from './brand';
 
 const site = () => (Platform.OS === 'web' ? window.location.origin + (process.env.EXPO_BASE_URL ?? '') : (process.env.EXPO_PUBLIC_SITE_URL ?? ''));
 
 /** Opens the share menu, or copies the link where there is none. */
 export async function shareInvite(): Promise<'shared' | 'copied'> {
   const url = `${site()}/add/${await api.inviteCode()}`;
-  const message = 'Join my crew on Kairo. We keep each other showing up to the gym.';
+  const message = `Join my crew on ${APP_NAME}. We keep each other showing up to the gym.`;
   if (Platform.OS !== 'web') {
     await Share.share({ message: `${message} ${url}` });
     return 'shared';

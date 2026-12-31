@@ -9,6 +9,7 @@ import { Button, Empty, Failed, Header, IconButton, Loading, Row, Sheet, T } fro
 import { goBack } from '@/ui/nav';
 import { attempt, ReportReasons } from '@/ui/PostMenu';
 import { ProfileView } from '@/ui/ProfileView';
+import { space } from '@/ui/theme';
 
 export default function Person() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -52,8 +53,8 @@ export default function Person() {
           )}
           {sheet === 'report' && <ReportReasons target={{ user_id: id }} onDone={() => setSheet(null)} />}
           {sheet === 'block' && (
-            <View style={{ padding: 16, gap: 12 }}>
-              <T dim>You stop being friends and cannot see each other. They are not told.</T>
+            <View style={{ padding: space.l, gap: space.m }}>
+              <T>You stop being friends and cannot see each other. They are not told.</T>
               <Button kind="danger" title="Block" onPress={() => attempt(() => api.block(id), `${p.name} is blocked.`, () => {
                 setSheet(null);
                 after();

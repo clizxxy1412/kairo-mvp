@@ -1,4 +1,6 @@
-# Kairo
+# Repeat
+
+Repeat was called Kairo until version 2. The repository, the web address, the store identifiers and the `KAIRO_*` settings keep the old name on purpose, because changing them would break what people already have.
 
 Film a timelapse of your workout, post it to your friends, and keep the weekly split you committed to.
 
@@ -32,12 +34,16 @@ Pushing to `main` checks the code and publishes the website on GitHub Pages. The
 
 The site lives under `/kairo-mvp/`, the name of this repository, which the build gets from `KAIRO_BASE_URL`. Leave that unset when the site has its own domain.
 
-Database changes never go in `schema.sql`, which is already live. Each one is a new file in `supabase/migrations/` named `YYYYMMDDHHMMSS_what_it_does.sql`. Supabase's GitHub integration runs new files when they reach `main`. Only add things in a migration, so the version of the site people have open keeps working.
+Database changes never go in `schema.sql`, which is already live. Each one is a new file in `supabase/migrations/` named `YYYYMMDDHHMMSS_what_it_does.sql`. Supabase's GitHub integration runs new files when they reach `main`. Only add things in a migration, so the version of the site people have open keeps working. Each one has a matching file in `supabase/rollback/` that undoes it by hand.
 
 This repository is public. The Supabase address and publishable key in it are meant to be public: the rules in `schema.sql` decide what anyone can read. Never commit a secret key or the database password.
 
 ## How things work
 
+- **Name** (`src/lib/brand.json`): the app's name, in one place. The website build and `app.config.ts` read it too.
+- **Design** (`src/ui/theme.ts`): every colour, size, corner and duration. Screens use these names and a test refuses raw values. Gold is never used for text.
+- **Logo and icon** (`src/ui/Logo.tsx`, `scripts/icon.html`): traced from the team's 1024px logo, the only original. Icons come from Lucide through `scripts/icons.mjs`.
+- **Usernames**: the database allows lowercase only and refuses a name that is taken, even when two people send it at once. Reserved names are in `private.reserved_usernames`.
 - **Clips** (`src/lib/pack.ts`): a timelapse is 60 to 120 JPEG frames in one file, whatever the length of the workout. A clip is about 2 to 5 MB.
 - **Week and streak** (`src/lib/stats.ts`): any training day counts toward the week, so a missed day can be made up. A streak only ends when a week falls short of its target. Split changes start the next day.
 - **Privacy** (`supabase/schema.sql`): the database itself decides who sees what. Posts and their files are readable by the owner and accepted friends only. A private workout still counts as a day trained.

@@ -6,6 +6,7 @@ import { patchPost, refresh, useChats, useUpdated } from '@/lib/data';
 import { useMe } from '@/lib/session';
 import type { Post, ReportTarget } from '@/lib/types';
 import { Button, Row, Sheet, T, toast } from './kit';
+import { space } from './theme';
 
 const REASONS = ['Someone in it did not agree to be filmed', 'Nudity or sexual content', 'Harassment or hate', 'Dangerous or violent', 'Something else'];
 
@@ -57,15 +58,15 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
         </>
       )}
       {step === 'delete' && (
-        <View style={{ padding: 16, gap: 12 }}>
-          <T dim>The video is gone for good and the workout stops counting toward your week.</T>
+        <View style={{ padding: space.l, gap: space.m }}>
+          <T>The video is gone for good and the workout stops counting toward your week.</T>
           <Button kind="danger" title="Delete workout" onPress={() => attempt(() => api.deletePost(post), 'Workout deleted.', gone)} />
         </View>
       )}
       {step === 'report' && <ReportReasons target={{ post_id: post.id }} onDone={gone} />}
       {step === 'block' && (
-        <View style={{ padding: 16, gap: 12 }}>
-          <T dim>You stop being friends and cannot see each other. They are not told.</T>
+        <View style={{ padding: space.l, gap: space.m }}>
+          <T>You stop being friends and cannot see each other. They are not told.</T>
           <Button kind="danger" title="Block" onPress={() => attempt(() => api.block(post.user_id), `${post.name} is blocked.`, () => {
             refresh('relations', 'notices');
             gone();
@@ -87,8 +88,8 @@ function PickChat({ post, onDone }: { post: Post; onDone(): void }) {
             onDone();
           })} />
       ))}
-      <View style={{ padding: 16, gap: 12 }}>
-        <T kind="small" dim>{chats.length ? `Only ${post.name}'s own friends can open it.` : 'You are not in a chat yet.'}</T>
+      <View style={{ padding: space.l, gap: space.m }}>
+        <T kind="small">{chats.length ? `Only ${post.name}'s own friends can open it.` : 'You are not in a chat yet.'}</T>
         <Button small kind="quiet" title={chats.length ? 'All chats' : 'Start a chat'} onPress={() => {
           onDone();
           router.push('/chats');

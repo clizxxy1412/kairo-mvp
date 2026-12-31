@@ -6,10 +6,12 @@ import { api } from '@/lib/api';
 import { fromBase64 } from '@/lib/bytes';
 import { refresh } from '@/lib/data';
 import { useMe } from '@/lib/session';
-import { cleanUsername } from '@/lib/username';
+import { MIN_USERNAME } from '@/lib/username';
 import { Avatar, Button, Field, Header, IconButton, toast } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
+import { UsernameField } from '@/ui/UsernameField';
+import { space } from '@/ui/theme';
 
 export default function EditProfile() {
   const me = useMe();
@@ -44,21 +46,22 @@ export default function EditProfile() {
       after();
       goBack();
     });
+    refresh('username');
     setBusy(false);
   };
 
   return (
     <>
       <Header title="Edit profile" left={<IconButton name="back" label="Back" onPress={goBack} />} />
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 18 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.l, gap: space.l }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
           <Avatar person={me} size={84} />
           <Button small kind="quiet" title="Change photo" busy={busy} onPress={changePhoto} />
         </View>
         <Field label="Name" value={name} onChangeText={setName} maxLength={40} />
-        <Field label="Username" value={username} onChangeText={(v) => setUsername(cleanUsername(v))} autoCapitalize="none" autoCorrect={false} />
+        <UsernameField value={username} onChange={setUsername} current={me.username} />
         <Field label="Bio" value={bio} onChangeText={setBio} maxLength={120} />
-        <Button title="Save profile" busy={busy} disabled={!name.trim() || username.length < 3} onPress={save} />
+        <Button title="Save profile" busy={busy} disabled={!name.trim() || username.length < MIN_USERNAME} onPress={save} />
       </ScrollView>
     </>
   );

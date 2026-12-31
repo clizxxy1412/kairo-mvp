@@ -7,10 +7,10 @@ import { queries, refresh, useNotices } from '@/lib/data';
 import { ago, dayGroup } from '@/lib/dates';
 import type { Notice } from '@/lib/types';
 import type { IconName } from '@/ui/icons';
-import { Avatar, Button, Empty, Failed, Header, Icon, Loading, T } from '@/ui/kit';
+import { Avatar, Button, Empty, Failed, Header, Icon, Loading, T, Tag } from '@/ui/kit';
 import { openPerson } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
-import { color, plate } from '@/ui/theme';
+import { color, radius, space } from '@/ui/theme';
 
 const TEXT: Record<Notice['type'], string> = {
   request: 'wants to join your crew',
@@ -21,13 +21,13 @@ const TEXT: Record<Notice['type'], string> = {
   nudge: 'says get to the gym',
 };
 
-const BADGE: Record<Notice['type'], { icon: IconName; tint: string }> = {
-  request: { icon: 'plus', tint: plate.blue },
-  accepted: { icon: 'crew', tint: plate.blue },
-  prop: { icon: 'props', tint: '#A87A00' },
-  comment: { icon: 'comment', tint: plate.green },
-  reply: { icon: 'reply', tint: plate.green },
-  nudge: { icon: 'nudge', tint: plate.red },
+const BADGE: Record<Notice['type'], IconName> = {
+  request: 'plus',
+  accepted: 'crew',
+  prop: 'props',
+  comment: 'comment',
+  reply: 'reply',
+  nudge: 'nudge',
 };
 
 export default function Inbox() {
@@ -50,27 +50,27 @@ export default function Inbox() {
       {isPending ? <Loading /> : error && !data ? <Failed error={error} retry={refetch} /> : !data?.length ? (
         <Empty title="Nothing yet" body="Friend requests, props, comments and nudges land here." />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
+        <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>
           {data.map((n, i) => (
             <Fragment key={n.id}>
               {dayGroup(n.created_at) !== (i ? dayGroup(data[i - 1].created_at) : '') && <T kind="heading" accessibilityRole="header" style={s.group}>{dayGroup(n.created_at)}</T>}
               <Pressable accessibilityRole="button" onPress={() => open(n)} style={({ pressed }) => [s.row, pressed && { opacity: 0.6 }]}>
                 <View>
                   <Avatar person={n.actor} size={48} />
-                  <View style={[s.badge, { backgroundColor: BADGE[n.type].tint }]}><Icon name={BADGE[n.type].icon} size={12} /></View>
+                  <View style={s.badge}><Icon name={BADGE[n.type]} size={12} /></View>
                 </View>
                 <View style={{ flex: 1 }}>
                   <T><T kind="strong">{n.actor.name}</T> {TEXT[n.type]}</T>
-                  {!!n.preview && <T dim numberOfLines={1}>{n.preview}</T>}
+                  {!!n.preview && <T numberOfLines={1}>{n.preview}</T>}
                   <T kind="small" dim>{ago(n.created_at)}</T>
                   {n.type === 'request' && (
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: space.s, marginTop: space.s }}>
                       <Button small title="Accept" onPress={() => attempt(() => api.addFriend(n.actor.id), `${n.actor.name} is in your crew.`, after)} />
                       <Button small kind="quiet" title="Decline" onPress={() => attempt(() => api.removeFriend(n.actor.id), 'Request declined.', after)} />
                     </View>
                   )}
                 </View>
-                {!n.read && <View style={s.dot} />}
+                {!n.read && <Tag title="New" />}
                 {!!n.coverUrl && <Image source={{ uri: n.coverUrl }} style={s.thumb} contentFit="cover" />}
               </Pressable>
             </Fragment>
@@ -82,9 +82,8 @@ export default function Inbox() {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 14, alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10 },
-  group: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 },
-  badge: { position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: color.black, alignItems: 'center', justifyContent: 'center' },
-  thumb: { width: 46, height: 58, borderRadius: 8, backgroundColor: color.rubber },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: plate.red },
+  row: { flexDirection: 'row', gap: space.m, alignItems: 'center', paddingHorizontal: space.l, paddingVertical: space.s },
+  group: { paddingHorizontal: space.l, paddingTop: space.m, paddingBottom: space.xs },
+  badge: { position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: radius.round, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface, alignItems: 'center', justifyContent: 'center' },
+  thumb: { width: 46, height: 58, borderRadius: radius.small, backgroundColor: color.accentSoft },
 });
