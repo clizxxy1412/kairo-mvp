@@ -24,7 +24,8 @@ export type Post = {
   workout: string;
   caption: string;
   duration_s: number;
-  visibility: 'friends' | 'private';
+  /** Public is only for approved creators. It is never in the friends feed. */
+  visibility: 'friends' | 'private' | 'public';
   local_date: Day;
   created_at: string;
   username: string;
@@ -38,6 +39,9 @@ export type Post = {
   music?: Music | null;
   /** Hidden from friends until an admin has looked at reports about it. */
   held?: boolean;
+  /** Someone paid for this or gave something for it, and who. Always shown with the post. */
+  paid?: boolean;
+  partner?: string;
   /** Short-lived links to the files above. */
   mediaUrl: string;
   coverUrl: string;
@@ -79,6 +83,9 @@ export type Clip = Omit<NewClip, 'media' | 'cover'> & {
   waiting?: boolean;
 };
 
+/** Whether a post is a paid partnership, and with whom. */
+export type Deal = { paid: boolean; partner: string };
+
 export type DailyDraft = {
   day: Day;
   media: Uint8Array;
@@ -90,6 +97,8 @@ export type DailyDraft = {
   duration_s: number;
   visibility: Post['visibility'];
   music: Music | null;
+  /** Left out, it stays as it was. */
+  deal?: Deal;
   /** The day's post as this phone last saw it. */
   before: Post | null;
 };
@@ -101,6 +110,8 @@ export type Settings = {
   time_zone: string; auto_post_from: Day | null; auto_audience: Post['visibility']; show_online: boolean;
   /** Missing until the database has Premium. */
   show_badge?: boolean; look?: Look;
+  /** Missing until the database has creators. */
+  show_discover?: boolean;
 };
 
 export type Premium = {
@@ -114,13 +125,13 @@ export type Premium = {
   expires_at?: string;
 };
 /** What goes next to a name. Premium is bought; verified is given by the team and never sold. */
-export type Mark = { premium: boolean; verified: boolean; look: Look };
+export type Mark = { premium: boolean; verified: boolean; look: Look; creator?: boolean };
 /** What the store told us about a purchase, after our server checked it. */
 export type PurchaseResult = 'ok' | 'old_news' | 'other_account' | 'pending' | 'not_ours' | 'unknown';
 
 /** The place in the app that led to something, for counting. Never anything a person typed. */
-export type Where = '' | 'settings' | 'track' | 'export' | 'first_video' | 'repair' | 'look' | 'library' | 'badge';
-export type Happened = 'open' | 'paywall' | 'buy_tap' | 'invite_sent' | 'ad_seen' | 'ad_tap';
+export type Where = '' | 'settings' | 'track' | 'export' | 'first_video' | 'repair' | 'look' | 'library' | 'badge' | 'creator';
+export type Happened = 'open' | 'paywall' | 'buy_tap' | 'invite_sent' | 'ad_seen' | 'ad_tap' | 'discover';
 
 export type Ad = { id: string; sponsor: string; title: string; body: string; link: string };
 
@@ -133,6 +144,18 @@ export type AdminStats = {
   clips_per_day: number | null; videos_week: number; reactions: number | null; streak: number | null; repairs: number;
   paywall: number; trials: number; converted: number; started: number; renewed: number; cancelled: number; refunded: number; members: number; gifts: number;
   verified: string[];
+};
+
+export type Creator = {
+  /** The team's switch for creators and Discover. */
+  on: boolean;
+  status: 'none' | 'pending' | 'approved' | 'declined' | 'removed';
+  /** After a no, when they can ask again. */
+  again_at?: string | null;
+};
+export type AdminCreators = {
+  on: boolean; visitors_week: number; public_posts: number;
+  creators: { status: 'pending' | 'approved'; about: string; link: string; asked_at: string; premium: boolean; person: Profile }[];
 };
 
 export type Streak = {
@@ -288,6 +311,16 @@ export type Api = {
   hasDirect(): Promise<boolean>;
   /** Whether it has Premium, usage counts and the ad slot yet. */
   hasPremium(): Promise<boolean>;
+  /** Whether it has creators and Discover yet. */
+  hasCreators(): Promise<boolean>;
+  creator(): Promise<Creator>;
+  askCreator(about: string, link: string, adult: boolean): Promise<void>;
+  /** Public posts by creators, best first. The server decides the order. */
+  discover(): Promise<Post[]>;
+  /** So it comes lower next time. Never fails and never waits. */
+  sawDiscover(postId: string): void;
+  hideCreator(id: string, yes: boolean): Promise<void>;
+  hiddenCreators(): Promise<Profile[]>;
   premium(): Promise<Premium>;
   /** Hands a purchase to our server, which asks the store about it. Nothing said by the phone is believed. */
   savePurchase(store: 'apple' | 'google', token: string): Promise<PurchaseResult>;
@@ -316,7 +349,7 @@ export type Api = {
   streak(): Promise<Streak>;
   repairStreak(): Promise<Streak>;
 
-  updatePost(id: string, change: { caption?: string; visibility?: Post['visibility'] }): Promise<void>;
+  updatePost(id: string, change: { caption?: string; visibility?: Post['visibility'] } & Partial<Deal>): Promise<void>;
   deletePost(p: Post): Promise<void>;
   setProp(postId: string, on: boolean): Promise<void>;
   /** Who gave props, newest first. Leaves out anyone blocked, either way round. */
@@ -371,10 +404,12 @@ export type Api = {
     /** Lets in the people who waited longest, and says how many. */
     release(count: number): Promise<number>;
     stats(): Promise<AdminStats>;
-    turn(what: 'premium' | 'ads', on: boolean): Promise<void>;
+    turn(what: 'premium' | 'ads' | 'discover', on: boolean): Promise<void>;
     /** Premium without paying. 0 days takes it back. */
     gift(username: string, days: number): Promise<void>;
     verify(username: string, on: boolean): Promise<void>;
+    creators(): Promise<AdminCreators>;
+    decideCreator(id: string, what: 'approved' | 'declined' | 'removed'): Promise<void>;
   };
 };
 

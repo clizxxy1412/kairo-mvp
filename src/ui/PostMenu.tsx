@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { api } from '@/lib/api';
-import { patchPost, refresh } from '@/lib/data';
+import { patchPost, refresh, useCreator, usePremium } from '@/lib/data';
 import { useMe } from '@/lib/session';
-import type { Post, ReportTarget } from '@/lib/types';
+import type { Deal, Post, ReportTarget } from '@/lib/types';
+import { AUDIENCE, DealFields, PUBLIC_NOTE } from './Creator';
 import { Button, Row, Sheet, T, toast } from './kit';
 import { space } from './theme';
 
@@ -22,7 +23,11 @@ export const attempt = async (work: () => Promise<unknown>, done: string, then?:
 
 export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: boolean; onClose(): void; onGone(): void }) {
   const mine = useMe().id === post.user_id;
-  const [step, setStep] = useState<'menu' | 'delete' | 'report' | 'block'>('menu');
+  const [step, setStep] = useState<'menu' | 'delete' | 'report' | 'block' | 'public' | 'deal'>('menu');
+  const [deal, setDeal] = useState<Deal>({ paid: !!post.paid, partner: post.partner ?? '' });
+  const creator = useCreator();
+  const premium = usePremium();
+  const creates = mine && !!creator?.on && creator.status === 'approved';
   const close = () => {
     onClose();
     setStep('menu');
@@ -31,27 +36,45 @@ export function PostMenu({ post, open, onClose, onGone }: { post: Post; open: bo
     close();
     onGone();
   };
-  const other = post.visibility === 'friends' ? 'private' : 'friends';
-  const titles = { menu: undefined, delete: 'Delete this post?', report: 'Report this post', block: `Block ${post.name}?` };
+  const change = (to: Partial<Pick<Post, 'visibility'> & Deal>, said: string) =>
+    attempt(() => api.updatePost(post.id, to), said, () => {
+      patchPost(post.id, (p) => ({ ...p, ...to }));
+      refresh('posts');
+      close();
+    });
+  const others = (['friends', 'private'] as const).filter((v) => v !== post.visibility);
+  const clean = { paid: deal.paid, partner: deal.paid ? deal.partner.trim() : '' };
+  const titles = { menu: undefined, delete: 'Delete this post?', report: 'Report this post', block: `Block ${post.name}?`, public: 'Show it to everyone?', deal: 'Paid partnership' };
 
   return (
     <Sheet open={open} onClose={close} title={titles[step]}>
       {step === 'menu' && mine && (
         <>
-          <Row icon={other === 'private' ? 'lock' : 'crew'} title={other === 'private' ? 'Make it private' : 'Show it to friends'} note="It counts toward your streak either way"
-            onPress={() => attempt(() => api.updatePost(post.id, { visibility: other }), other === 'private' ? 'Only you can see it now.' : 'Your friends can see it now.', () => {
-              patchPost(post.id, (p) => ({ ...p, visibility: other }));
-              refresh('posts');
-              close();
-            })} />
+          {others.map((v) => (
+            <Row key={v} icon={AUDIENCE[v].icon} title={v === 'private' ? 'Make it private' : post.visibility === 'public' ? 'Show it to friends only' : 'Show it to friends'} note="It counts toward your streak either way"
+              onPress={() => change({ visibility: v }, v === 'private' ? 'Only you can see it now.' : 'Your friends can see it now.')} />
+          ))}
+          {creates && premium?.active && post.visibility !== 'public' && <Row icon="discover" title="Show it to everyone" note="In Discover, with your name on it" onPress={() => setStep('public')} />}
+          {(creates || post.paid) && <Row icon="ad" title="Paid partnership" note={post.paid ? 'On. Everyone who sees the post sees this' : 'Turn this on if anyone paid you for it'} onPress={() => setStep('deal')} />}
           <Row icon="trash" danger title="Delete" onPress={() => setStep('delete')} />
         </>
       )}
       {step === 'menu' && !mine && (
         <>
+          {post.visibility === 'public' && <Row icon="hide" title={`Hide ${post.name} from Discover`} note="Undo it in Settings" onPress={() => attempt(() => api.hideCreator(post.user_id, true), `You will not see ${post.name} in Discover.`, () => {
+            refresh('posts', 'hiddenCreators');
+            close();
+          })} />}
           <Row icon="flag" title="Report" onPress={() => setStep('report')} />
           <Row icon="block" danger title={`Block ${post.name}`} onPress={() => setStep('block')} />
         </>
+      )}
+      {(step === 'public' || step === 'deal') && (
+        <View style={{ padding: space.l, gap: space.m }}>
+          {step === 'public' && <T>{PUBLIC_NOTE}</T>}
+          <DealFields deal={deal} onChange={setDeal} />
+          <Button title={step === 'public' ? 'Show it to everyone' : 'Save'} onPress={() => change(step === 'public' ? { ...clean, visibility: 'public' } : clean, step === 'public' ? 'Everyone can see it now.' : 'Saved.')} />
+        </View>
       )}
       {step === 'delete' && (
         <View style={{ padding: space.l, gap: space.m }}>

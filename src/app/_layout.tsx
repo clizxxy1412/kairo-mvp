@@ -63,6 +63,8 @@ function Screens() {
         <Stack.Screen name="admin" />
         <Stack.Screen name="edit-profile" />
         <Stack.Screen name="library" />
+        <Stack.Screen name="discover" />
+        <Stack.Screen name="creator" />
         <Stack.Screen name="premium" options={{ animation: 'slide_from_bottom' }} />
       </Stack.Protected>
       <Stack.Protected guard={status === 'out'}>

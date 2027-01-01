@@ -1,8 +1,14 @@
 import { View } from 'react-native';
 import { APP_NAME } from '@/lib/brand';
 import { useMark } from '@/lib/data';
-import { Icon, Pop, toast } from './kit';
+import type { Post } from '@/lib/types';
+import { Icon, Pop, Tag, toast } from './kit';
 import { color, radius, space } from './theme';
+
+/** Says that a post was paid for. Goes wherever the post does. */
+export const Paid = ({ post, short }: { post: Post; short?: boolean }) => !post.paid ? null : (
+  <View style={{ alignSelf: 'flex-start', maxWidth: '100%' }}><Tag title={short ? 'Paid' : post.partner ? `Paid partnership with ${post.partner}` : 'Paid partnership'} /></View>
+);
 
 /**
  * What goes right after a name. The gold badge only says that someone has Premium.

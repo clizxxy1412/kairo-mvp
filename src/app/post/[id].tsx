@@ -5,7 +5,7 @@ import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { useFeed, usePostsBy } from '@/lib/data';
+import { useDiscover, useFeed, usePostsBy } from '@/lib/data';
 import type { Post } from '@/lib/types';
 import { Empty, Failed, IconButton, Loading } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
@@ -15,7 +15,7 @@ import { color, space } from '@/ui/theme';
 import { usePageColor } from '@/ui/usePageColor';
 
 /**
- * A post, full screen. "from" says where it was opened: 'feed' or a person's id.
+ * A post, full screen. "from" says where it was opened: 'feed', 'discover' or a person's id.
  * Scrolling goes on to the next post from there. Opened on its own, such as from a
  * notification, it is the only one.
  */
@@ -26,8 +26,9 @@ export default function FullScreen() {
   const [height, setHeight] = useState(0);
   const one = useQuery({ queryKey: ['posts', 'one', id], queryFn: () => api.post(id) });
   const feed = useFeed(from === 'feed');
-  const theirs = usePostsBy(from ?? '', !!from && from !== 'feed');
-  const around = (from === 'feed' ? feed.data?.pages.flat() : theirs.data) ?? [];
+  const discover = useDiscover(from === 'discover');
+  const theirs = usePostsBy(from ?? '', !!from && from !== 'feed' && from !== 'discover');
+  const around = (from === 'feed' ? feed.data?.pages.flat() : from === 'discover' ? discover.data : theirs.data) ?? [];
   const start = around.findIndex((p) => p.id === id);
   const posts = start >= 0 ? around : one.data ? [one.data] : [];
   const dark = posts.length > 0;

@@ -48,6 +48,19 @@ export const useHasDaily = () => useQuery({ queryKey: ['hasDaily'], queryFn: api
 export const useHasSocial = () => useQuery({ queryKey: ['hasSocial'], queryFn: api.hasSocial, staleTime: 300_000 }).data ?? false;
 export const useHasDirect = () => useQuery({ queryKey: ['hasDirect'], queryFn: api.hasDirect, staleTime: 300_000 }).data ?? false;
 export const useHasPremium = () => useQuery({ queryKey: ['hasPremium'], queryFn: api.hasPremium, staleTime: 300_000 }).data ?? false;
+export const useHasCreators = () => useQuery({ queryKey: ['hasCreators'], queryFn: api.hasCreators, staleTime: 300_000 }).data ?? false;
+export const useCreator = () => useQuery({ queryKey: ['creator'], queryFn: api.creator, staleTime: 60_000 }).data;
+/** Whether Discover is open, and this person did not turn it off. */
+export const useDiscoverShown = () => {
+  const on = useCreator()?.on;
+  const settings = useSettings();
+  return !!on && !!settings && settings.show_discover !== false;
+};
+/** Keeps its order while it is open, so posts do not move under a finger. */
+export const useDiscover = (on = true) =>
+  useQuery({ queryKey: ['posts', 'discover'], queryFn: api.discover, enabled: on, staleTime: 600_000, refetchOnWindowFocus: false });
+/** Comments on a public post stay between a creator and their friends. Who gave it props does too. */
+export const useKnows = (post: Post) => !!useMember(post.user_id) || post.visibility !== 'public';
 export const usePremium = () => useQuery({ queryKey: ['premium'], queryFn: api.premium, refetchInterval: 300_000 }).data;
 /** Whether anything about Premium should show: it is for sale, or this person already has it. */
 export const usePremiumShown = () => {

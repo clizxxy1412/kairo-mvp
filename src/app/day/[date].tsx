@@ -4,14 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { api } from '@/lib/api';
 import { clipsOn } from '@/lib/daily';
-import { refresh, useClips, useHasDaily, useHasDirect, usePremium } from '@/lib/data';
+import { refresh, useClips, useCreator, useHasDaily, useHasDirect, usePremium } from '@/lib/data';
 import { length, today } from '@/lib/dates';
 import { titleOfTrack } from '@/lib/music';
 import { drop, editWaiting, send } from '@/lib/outbox';
 import { held } from '@/lib/pack';
 import { joinDay, loadDay, postDay } from '@/lib/postDay';
-import type { Clip, ClipLook, Music, Post } from '@/lib/types';
+import type { Clip, ClipLook, Deal, Music, Post } from '@/lib/types';
 import { ClipLookEditor } from '@/ui/ClipLookEditor';
+import { AUDIENCE, DealFields, PUBLIC_NOTE } from '@/ui/Creator';
 import { Flipbook } from '@/ui/Flipbook';
 import { Button, Empty, Failed, Field, Header, Icon, IconButton, Loading, OnMedia, Row, T, toast } from '@/ui/kit';
 import { MusicSheet } from '@/ui/MusicSheet';
@@ -59,6 +60,7 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
   const [picked, setPicked] = useState<string | null>(null);
   const [caption, setCaption] = useState(before?.caption ?? '');
   const [visibility, setVisibility] = useState<Post['visibility']>(before?.visibility ?? 'friends');
+  const [deal, setDeal] = useState<Deal>({ paid: !!before?.paid, partner: before?.partner ?? '' });
   const [music, setMusic] = useState<Music | null>(before?.music ?? null);
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -75,6 +77,10 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
   const video = useQuery({ queryKey: ['day', date, key], queryFn: () => loadDay(use), enabled: !!use.length, staleTime: Infinity, gcTime: 0, placeholderData: (old) => old });
   const canLook = useHasDirect();
   const premium = usePremium();
+  const creator = useCreator();
+  const creates = creator?.status === 'approved' && creator.on;
+  // A video that is already public can stay that way when Premium ends.
+  const audiences = [...(before?.visibility === 'public' || (creates && premium?.active) ? ['public' as const] : []), 'friends' as const, 'private' as const];
   useMusic(music, !muted && !choosing && !!video.data);
 
   const clip = list.find((c) => c.id === picked);
@@ -131,8 +137,8 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
         refresh('clips');
         return toast('Some clips are still uploading. Try again in a moment, or leave them out.');
       }
-      if (await postDay(date, use, list.filter((c) => out.has(c.id) && !c.waiting), { caption: caption.trim(), visibility, music, before })) {
-        toast(before ? 'Video updated.' : visibility === 'private' ? 'Saved. Only you can see it.' : 'Posted to your friends.');
+      if (await postDay(date, use, list.filter((c) => out.has(c.id) && !c.waiting), { caption: caption.trim(), visibility, music, before, deal: creates || before?.paid ? { paid: deal.paid, partner: deal.paid ? deal.partner.trim() : '' } : undefined })) {
+        toast(before ? 'Video updated.' : visibility === 'private' ? 'Saved. Only you can see it.' : visibility === 'public' ? 'Posted for everyone.' : 'Posted to your friends.');
         goBack();
         // Once, after the very first daily video.
         if (premium?.on && !premium.active && !before) {
@@ -192,13 +198,15 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
       </Pressable>
       <Field label="Caption" value={caption} onChangeText={setCaption} maxLength={200} placeholder="How did it go?" />
       <View style={{ flexDirection: 'row', gap: space.s }}>
-        {(['friends', 'private'] as const).map((v) => (
-          <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: visibility === v }} onPress={() => setVisibility(v)} style={[s.who, visibility === v && { backgroundColor: color.accentSoft, borderColor: color.textPrimary }]}>
-            <Icon name={v === 'friends' ? 'crew' : 'lock'} size={20} />
-            <T kind="strong">{v === 'friends' ? 'Friends' : 'Only me'}</T>
+        {audiences.map((v) => (
+          <Pressable key={v} accessibilityRole="radio" accessibilityState={{ checked: visibility === v }} onPress={() => setVisibility(v)} style={[s.who, audiences.length > 2 && { gap: space.xs }, visibility === v && { backgroundColor: color.accentSoft, borderColor: color.textPrimary }]}>
+            <Icon name={AUDIENCE[v].icon} size={audiences.length > 2 ? 18 : 20} />
+            <T kind="strong">{AUDIENCE[v].name}</T>
           </Pressable>
         ))}
       </View>
+      {visibility === 'public' && <T kind="small">{PUBLIC_NOTE}</T>}
+      {(creates || before?.paid) && visibility !== 'private' && <DealFields deal={deal} onChange={setDeal} />}
       <View style={{ gap: space.s }}>
         <Button title={before ? 'Update video' : date === today() ? 'Post today\'s video' : 'Post video'} busy={busy} disabled={!use.length || !video.data || video.isPlaceholderData} onPress={post} />
         {date === today() && !before && <T kind="small" style={{ textAlign: 'center' }}>You can post now and add more clips later, or wait until the day is over.</T>}

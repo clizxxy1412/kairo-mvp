@@ -15,14 +15,14 @@ import { color, space } from './theme';
 /** Whether there is anything the person could do with this post in the share sheet. */
 export const useCanShare = (post: Post) => {
   const chats = useUpdated();
-  return (chats && post.visibility === 'friends') || (post.user_id === useMe().id && post.kind === 'timelapse' && canExport());
+  return (chats && post.visibility !== 'private') || (post.user_id === useMe().id && post.kind === 'timelapse' && canExport());
 };
 
 /** Chats and friends first, then saving your own video. */
 export function ShareSheet({ post, open, onClose }: { post: Post; open: boolean; onClose(): void }) {
   const me = useMe();
   const mine = me.id === post.user_id;
-  const toChats = useUpdated() && post.visibility === 'friends';
+  const toChats = useUpdated() && post.visibility !== 'private';
   // Groups come first, newest chat at the top of each kind.
   const all = useChats().data ?? [];
   const chats = [...all.filter((c) => !c.direct), ...all.filter((c) => c.direct)];
@@ -59,7 +59,7 @@ export function ShareSheet({ post, open, onClose }: { post: Post; open: boolean;
               close();
               router.push('/chats');
             }} />
-            {chats.length + friends.length > 0 && <T kind="small" style={{ paddingHorizontal: space.l, paddingVertical: space.s }}>Only {mine ? 'your' : `${post.name}'s`} friends can open it.</T>}
+            {chats.length + friends.length > 0 && post.visibility === 'friends' && <T kind="small" style={{ paddingHorizontal: space.l, paddingVertical: space.s }}>Only {mine ? 'your' : `${post.name}'s`} friends can open it.</T>}
           </>
         )}
         {canSave && (

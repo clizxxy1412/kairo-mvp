@@ -2,12 +2,12 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useClip } from '@/lib/data';
+import { useClip, useKnows } from '@/lib/data';
 import { ago, length } from '@/lib/dates';
 import type { Post } from '@/lib/types';
 import { Flipbook } from './Flipbook';
 import { Avatar, Icon, IconButton, OnMedia, Shade, T } from './kit';
-import { Marks } from './Marks';
+import { Marks, Paid } from './Marks';
 import { MusicLine } from './MusicLine';
 import { useReduceMotion } from './motion';
 import { openPerson } from './nav';
@@ -18,9 +18,10 @@ import { SHAPE } from './useFit';
 import { setFeedSound, useFeedSound, useMusic } from './useMusic';
 
 /** A post in the home feed. The card has the same shape as the video, so all of it shows and nothing is left empty at the sides. */
-export function PostCard({ post, active, near }: { post: Post; active: boolean; near: boolean }) {
+export function PostCard({ post, active, near, from = 'feed' }: { post: Post; active: boolean; near: boolean; from?: 'feed' | 'discover' }) {
   const still = useReduceMotion();
   const clip = useClip(post, near && !still);
+  const knows = useKnows(post);
   const canShare = useCanShare(post);
   const [sheet, setSheet] = useState<PostSheet>(null);
   const playing = active && !still && !sheet;
@@ -42,8 +43,9 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
         <IconButton name="more" label="More" onPress={() => setSheet('menu')} size={24} />
       </View>
 
+      {post.paid && <View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}><Paid post={post} /></View>}
       <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${titleOf(post)} by ${post.name}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id, from: 'feed' } })} style={s.media}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${titleOf(post)} by ${post.name}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id, from } })} style={s.media}>
         <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" />
         {clip.data && <Flipbook frames={clip.data} playing={playing} />}
         <Shade style={s.shade} />
@@ -65,9 +67,8 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
 
       {!!post.caption && <T numberOfLines={3} style={{ paddingHorizontal: space.l, paddingTop: space.m }}>{post.caption}</T>}
       <View style={s.actions}>
-        <Action row icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => giveProp(post, !post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={() => setSheet('likes')} />
-        <View style={s.line} />
-        <Action row icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
+        <Action row icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => giveProp(post, !post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={knows ? () => setSheet('likes') : undefined} />
+        {knows && <><View style={s.line} /><Action row icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} /></>}
         {canShare && <><View style={s.line} /><Action row icon="share" label="Share" onPress={() => setSheet('share')} /></>}
       </View>
       <PostSheets post={post} sheet={sheet} onClose={() => setSheet(null)} />

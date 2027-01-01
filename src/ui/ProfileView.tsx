@@ -6,7 +6,7 @@ import { addDays, today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { weekOf, type Week } from '@/lib/stats';
 import type { Look, Member, Profile } from '@/lib/types';
-import { Avatar, Failed, Loading, OnMedia, T } from './kit';
+import { Avatar, Failed, Loading, OnMedia, T, Tag } from './kit';
 import { Marks } from './Marks';
 import { WeekDots } from './WeekDots';
 import { PostThumb } from './PostThumb';
@@ -19,8 +19,11 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function ProfileView({ person, actions }: { person: Profile; actions: ReactNode }) {
   const member = useMember(person.id);
   const mine = useMe().id === person.id;
-  const posts = usePostsBy(person.id, !!member);
-  const look = useMark(person.id, true)?.look ?? 'plain';
+  const mark = useMark(person.id, true);
+  // What a creator made public is there for everyone. The server sends nothing else to people who are not friends.
+  const shown = !!member || !!mark?.creator;
+  const posts = usePostsBy(person.id, shown);
+  const look = mark?.look ?? 'plain';
   const styled = look !== 'plain';
   const stats = member && summary(member);
 
@@ -32,6 +35,7 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
           <View style={{ flex: 1, gap: space.hair }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}><T kind="title" style={{ flexShrink: 1 }}>{person.name}</T><Marks id={person.id} open size={22} /></View>
             <T kind="small" dim={!styled}>@{person.username}</T>
+            {mark?.creator && <View style={{ alignSelf: 'flex-start' }}><Tag title="Creator" /></View>}
             {member?.online && !mine && <T kind="small">Online now</T>}
             {!!person.bio && <T>{person.bio}</T>}
           </View>
@@ -51,7 +55,7 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
         </>
       )}
 
-      {!member ? null : posts.isPending ? <Loading /> : posts.error && !posts.data ? <Failed error={posts.error} retry={posts.refetch} /> : (
+      {!shown ? null : posts.isPending ? <Loading /> : posts.error && !posts.data ? <Failed error={posts.error} retry={posts.refetch} /> : (
         <View style={s.grid}>
           {posts.data!.map((p) => (
             <PostThumb key={p.id} post={p} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id, from: person.id } })} />

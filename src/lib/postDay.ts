@@ -4,7 +4,7 @@ import { combine, clipsOn, DAILY_FRAMES, focusOf, openDays } from './daily';
 import { type Day, today } from './dates';
 import { send, waiting } from './outbox';
 import { pack, type Frame } from './pack';
-import type { Clip, Music, Post } from './types';
+import type { Clip, Deal, Music, Post } from './types';
 
 /** Just under what the server accepts for one file. */
 const MAX_BYTES = 14_000_000;
@@ -16,7 +16,7 @@ export const joinDay = (clips: Clip[], loaded: Record<string, Frame[]>, budget =
   combine(clips.map((c) => ({ ...c, frames: loaded[c.id] ?? [] })), budget);
 
 /** Posts a day, or replaces its video. False when another phone or run already did. */
-export async function postDay(day: Day, use: Clip[], skip: Clip[], o: { caption: string; visibility: Post['visibility']; music: Music | null; before: Post | null }) {
+export async function postDay(day: Day, use: Clip[], skip: Clip[], o: { caption: string; visibility: Post['visibility']; music: Music | null; deal?: Deal; before: Post | null }) {
   let budget = DAILY_FRAMES;
   const loaded = await loadDay(use);
   let frames = joinDay(use, loaded, budget);
@@ -27,7 +27,7 @@ export async function postDay(day: Day, use: Clip[], skip: Clip[], o: { caption:
   }
   const posted = await api.postDaily({
     day, media, cover: frames[Math.floor(frames.length / 2)].jpeg, use: use.map((c) => c.id), skip: skip.map((c) => c.id),
-    caption: o.caption, focus: focusOf(use), duration_s: Math.min(86400, use.reduce((n, c) => n + c.duration_s, 0)), visibility: o.visibility, music: o.music, before: o.before,
+    caption: o.caption, focus: focusOf(use), duration_s: Math.min(86400, use.reduce((n, c) => n + c.duration_s, 0)), visibility: o.visibility, music: o.music, deal: o.deal, before: o.before,
   });
   await queries.invalidateQueries({ queryKey: ['clips'] });
   refresh('posts', 'crew', 'streak');
