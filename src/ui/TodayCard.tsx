@@ -76,9 +76,9 @@ export function TodayCard() {
   );
 }
 
-export function ClipThumb({ clip, label, picked, faded, onPress }: { clip: Clip; label?: string; picked?: boolean; faded?: boolean; onPress(): void }) {
+export function ClipThumb({ clip, label, picked, faded, wide, onPress }: { clip: Clip; label?: string; picked?: boolean; faded?: boolean; wide?: boolean; onPress(): void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label ?? `Clip${clip.focus ? `: ${clip.focus}` : ''}`} accessibilityState={{ selected: !!picked }} onPress={onPress} style={[s.thumb, picked && s.picked, faded && { opacity: 0.4 }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label ?? `Clip${clip.focus ? `: ${clip.focus}` : ''}`} accessibilityState={{ selected: !!picked }} onPress={onPress} style={[s.thumb, wide && s.wide, picked && s.picked, faded && { opacity: 0.4 }]}>
       {!!clip.coverUrl && <Image source={{ uri: clip.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" />}
       {clip.waiting && <View style={s.badge}><Icon name="cloud" size={12} tint={color.onMedia} /></View>}
     </Pressable>
@@ -88,6 +88,7 @@ export function ClipThumb({ clip, label, picked, faded, onPress }: { clip: Clip;
 const s = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'center', gap: space.m },
   thumb: { width: 54, height: 80, borderRadius: radius.small, overflow: 'hidden', backgroundColor: color.accentSoft },
+  wide: { width: '100%', height: 120 },
   picked: { borderWidth: 3, borderColor: color.textPrimary },
   badge: { position: 'absolute', right: space.xs, bottom: space.xs, padding: space.xs, borderRadius: radius.round, backgroundColor: color.onMediaFill },
 });

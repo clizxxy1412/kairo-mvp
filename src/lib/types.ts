@@ -94,7 +94,46 @@ export type DailyDraft = {
   before: Post | null;
 };
 
-export type Settings = { time_zone: string; auto_post_from: Day | null; auto_audience: Post['visibility']; show_online: boolean };
+/** How the top of a profile looks. All but plain need Premium. */
+export type Look = 'plain' | 'sand' | 'gold' | 'stone' | 'ink';
+
+export type Settings = {
+  time_zone: string; auto_post_from: Day | null; auto_audience: Post['visibility']; show_online: boolean;
+  /** Missing until the database has Premium. */
+  show_badge?: boolean; look?: Look;
+};
+
+export type Premium = {
+  /** The team's switch. While it is off nobody is offered Premium. */
+  on: boolean;
+  active: boolean;
+  store?: 'apple' | 'google' | 'gift';
+  product?: string;
+  status?: 'active' | 'grace' | 'cancelled' | 'hold' | 'expired' | 'refunded';
+  trial?: boolean;
+  expires_at?: string;
+};
+/** What goes next to a name. Premium is bought; verified is given by the team and never sold. */
+export type Mark = { premium: boolean; verified: boolean; look: Look };
+/** What the store told us about a purchase, after our server checked it. */
+export type PurchaseResult = 'ok' | 'old_news' | 'other_account' | 'pending' | 'not_ours' | 'unknown';
+
+/** The place in the app that led to something, for counting. Never anything a person typed. */
+export type Where = '' | 'settings' | 'track' | 'export' | 'first_video' | 'repair' | 'look' | 'library' | 'badge';
+export type Happened = 'open' | 'paywall' | 'buy_tap' | 'invite_sent' | 'ad_seen' | 'ad_tap';
+
+export type Ad = { id: string; sponsor: string; title: string; body: string; link: string };
+
+export type AdminStats = {
+  premium: boolean; ads: boolean; ads_ready: number; ad_reports: number;
+  activation: { people: number; done: number };
+  retention: { day: number; people: number; done: number }[];
+  active_today: number; active_week: number;
+  invites: { sent: number; accepted: number; activated: number };
+  clips_per_day: number | null; videos_week: number; reactions: number | null; streak: number | null; repairs: number;
+  paywall: number; trials: number; converted: number; started: number; renewed: number; cancelled: number; refunded: number; members: number; gifts: number;
+  verified: string[];
+};
 
 export type Streak = {
   current: number;
@@ -247,6 +286,20 @@ export type Api = {
   hasSocial(): Promise<boolean>;
   /** Whether it has direct messages and text on clips yet. */
   hasDirect(): Promise<boolean>;
+  /** Whether it has Premium, usage counts and the ad slot yet. */
+  hasPremium(): Promise<boolean>;
+  premium(): Promise<Premium>;
+  /** Hands a purchase to our server, which asks the store about it. Nothing said by the phone is believed. */
+  savePurchase(store: 'apple' | 'google', token: string): Promise<PurchaseResult>;
+  /** You, your friends, and one more person whose page is open. Only people with something to show. */
+  marks(person?: string): Promise<Record<string, Mark>>;
+  /** Counts that something happened today. Never fails and never waits. */
+  note(what: Happened, about?: Where): void;
+  /** Empty while ads are off, for Premium members, and in someone's first 7 days. */
+  feedAds(): Promise<Ad[]>;
+  reportAd(id: string): Promise<void>;
+  /** Your own original clips, newest first, a page at a time. */
+  library(before?: string): Promise<Clip[]>;
   /** Your own clips from the last 30 days. */
   clips(): Promise<Clip[]>;
   /** Safe to call again for a clip that may already be there. */
@@ -317,7 +370,13 @@ export type Api = {
     stopCampaign(code: string): Promise<void>;
     /** Lets in the people who waited longest, and says how many. */
     release(count: number): Promise<number>;
+    stats(): Promise<AdminStats>;
+    turn(what: 'premium' | 'ads', on: boolean): Promise<void>;
+    /** Premium without paying. 0 days takes it back. */
+    gift(username: string, days: number): Promise<void>;
+    verify(username: string, on: boolean): Promise<void>;
   };
 };
 
 export const PAGE = 10;
+export const LIBRARY_PAGE = 30;

@@ -9,6 +9,7 @@ import { useMe } from '@/lib/session';
 import { threads } from '@/lib/threads';
 import type { Comment, Post } from '@/lib/types';
 import { Avatar, Failed, Icon, IconButton, Loading, Sheet, T, toast } from './kit';
+import { Marks } from './Marks';
 import { attempt } from './PostMenu';
 import { color, font, radius, space, type } from './theme';
 
@@ -73,7 +74,9 @@ export function Comments({ post, open, onClose }: { post: Post; open: boolean; o
             <Icon name="pin" size={13} tint={color.textSecondary} /><T kind="small" dim>Pinned by {post.user_id === me.id ? 'you' : post.name}</T>
           </View>
         )}
-        <T kind="small">{c.author.name}  <T kind="small" dim>{ago(c.created_at)}</T></T>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+          <T kind="small" numberOfLines={1} style={{ flexShrink: 1 }}>{c.author.name}</T><Marks id={c.user_id} size={15} /><T kind="small" dim>{ago(c.created_at)}</T>
+        </View>
         <T>{c.body}</T>
         {updated && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>

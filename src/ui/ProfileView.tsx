@@ -1,15 +1,16 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { summary, useMember, usePostsBy } from '@/lib/data';
+import { summary, useMark, useMember, usePostsBy } from '@/lib/data';
 import { addDays, today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { weekOf, type Week } from '@/lib/stats';
-import type { Member, Profile } from '@/lib/types';
-import { Avatar, Failed, Loading, T } from './kit';
+import type { Look, Member, Profile } from '@/lib/types';
+import { Avatar, Failed, Loading, OnMedia, T } from './kit';
+import { Marks } from './Marks';
 import { WeekDots } from './WeekDots';
 import { PostThumb } from './PostThumb';
-import { card, color, space } from './theme';
+import { card, color, looks, radius, space } from './theme';
 
 const HISTORY = 12;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -19,19 +20,23 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
   const member = useMember(person.id);
   const mine = useMe().id === person.id;
   const posts = usePostsBy(person.id, !!member);
+  const look = useMark(person.id, true)?.look ?? 'plain';
+  const styled = look !== 'plain';
   const stats = member && summary(member);
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: space.xxl, gap: space.xl }}>
-      <View style={{ flexDirection: 'row', gap: space.l, paddingHorizontal: space.l, alignItems: 'center' }}>
-        <Avatar id={person.id} person={person} size={84} />
-        <View style={{ flex: 1, gap: space.hair }}>
-          <T kind="title">{person.name}</T>
-          <T kind="small" dim>@{person.username}</T>
-          {member?.online && !mine && <T kind="small">Online now</T>}
-          {!!person.bio && <T>{person.bio}</T>}
+      <LookInk look={look}>
+        <View style={[s.top, styled && [s.styled, { backgroundColor: looks[look] }]]}>
+          <Avatar id={person.id} person={person} size={84} ring={styled ? color.surface : undefined} />
+          <View style={{ flex: 1, gap: space.hair }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}><T kind="title" style={{ flexShrink: 1 }}>{person.name}</T><Marks id={person.id} open size={22} /></View>
+            <T kind="small" dim={!styled}>@{person.username}</T>
+            {member?.online && !mine && <T kind="small">Online now</T>}
+            {!!person.bio && <T>{person.bio}</T>}
+          </View>
         </View>
-      </View>
+      </LookInk>
       <View style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: space.l }}>{actions}</View>
 
       {member && stats && (
@@ -57,6 +62,9 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
     </ScrollView>
   );
 }
+
+/** White text and icons on the dark look. */
+const LookInk = ({ look, children }: { look: Look; children: ReactNode }) => (look === 'ink' ? <OnMedia>{children}</OnMedia> : children);
 
 function Stat({ value, label, line }: { value: string; label: string; line?: boolean }) {
   return (
@@ -96,5 +104,7 @@ function History({ member }: { member: Member }) {
 }
 
 const s = StyleSheet.create({
+  top: { flexDirection: 'row', gap: space.l, paddingHorizontal: space.l, alignItems: 'center' },
+  styled: { marginHorizontal: space.l, padding: space.l, borderRadius: radius.card },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -space.hair },
 });

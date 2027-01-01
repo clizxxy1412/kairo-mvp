@@ -1,7 +1,7 @@
 // The same API as supabase.ts, on made-up people kept in memory. Used when no
 // Supabase keys are set, to click through the app without any setup.
 import { addDays, mondayOf, today, weekday } from './dates';
-import { type AdminHome, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings } from './types';
+import { type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Premium, type Profile, type Relation, type Settings } from './types';
 import { longestOf, streakOf } from './stats';
 import { uuid } from './uuid';
 
@@ -53,9 +53,14 @@ export function demoApi(): Api {
     post('p1', people[0], 'Legs', 'squat', 'Paused every rep. Walking is optional tomorrow', 74, 3, 4),
     post('p2', people[2], 'Full body', 'press', 'Almost skipped. Deon nudged me at 6am', 48, 9, 3),
     post('p3', people[1], 'Lower', 'deadlift', 'Belt stayed in the bag today', 62, 26, 3),
+    // Enough to scroll through, and to reach the place where an ad would go.
+    ...[['Push', 'press', 'New bar, same weight'], ['Legs', 'squat', 'Back to it'], ['Pull', 'deadlift', ''], ['Upper', 'press', 'Short one today'], ['Squats', 'squat', 'Fives'], ['Full body', 'deadlift', 'Last one of the week']]
+      .map(([focus, clip, words], i) => ({ ...post(`q${i}`, people[i % 3], focus, clip, words, 40 + 7 * i, 30 + 20 * i, i % 4), local_date: addDays(now, -2 - i) })),
   ];
   let clips: (Clip & { url: string })[] = [];
-  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends', show_online: true };
+  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends', show_online: true, show_badge: true, look: 'plain' };
+  let premium: Premium = { on: true, active: false };
+  let ads = [{ id: 'ad1', sponsor: 'Example Chalk Co', title: 'Chalk that stays on your hands', body: 'A made-up ad, to show what one looks like.', link: 'https://example.com' }];
   let comments: Comment[] = [
     { id: 'c1', post_id: 'p1', user_id: 'deon_w', body: 'depth looks good this week', created_at: hoursAgo(2), parent_id: null, pinned: false, likes: 0, liked: false, author: people[1] },
     { id: 'c2', post_id: 'p2', user_id: 'marcus_lifts', body: 'that is how you do it', created_at: hoursAgo(7), parent_id: null, pinned: true, likes: 2, liked: false, author: people[0] },
@@ -81,6 +86,12 @@ export function demoApi(): Api {
     reports: [
       { id: 1, kind: 'comment', reason: 'Harassment or hate', created_at: hoursAgo(5), reporter: 'andre_k', person: people[4], words: 'nobody asked you', held: false, cover: null, files: [] },
     ],
+  };
+  const stats: AdminStats = {
+    premium: true, ads: true, ads_ready: 1, ad_reports: 0, activation: { people: 9, done: 5 },
+    retention: [{ day: 1, people: 9, done: 7 }, { day: 7, people: 6, done: 4 }, { day: 30, people: 0, done: 0 }], active_today: 5, active_week: 6,
+    invites: { sent: 8, accepted: 5, activated: 4 }, clips_per_day: 2.3, videos_week: 21, reactions: 2.8, streak: 6.5, repairs: 2,
+    paywall: 4, trials: 2, converted: 1, started: 0, renewed: 1, cancelled: 0, refunded: 0, members: 2, gifts: 1, verified: ['marcus_lifts'],
   };
   const profile = (id: string) => (id === ME ? mine : people.find((p) => p.id === id))!;
   const view = (list: Post[]) =>
@@ -158,6 +169,22 @@ export function demoApi(): Api {
     hasDaily: async () => true,
     hasSocial: async () => true,
     hasDirect: async () => true,
+    hasPremium: async () => true,
+    premium: async () => ({ ...premium }),
+    async savePurchase(store, product) {
+      premium = { on: premium.on, active: true, store, product, status: 'active', trial: true, expires_at: hoursAgo(-24 * 7) };
+      return 'ok';
+    },
+    marks: async () => ({
+      marcus_lifts: { premium: true, verified: true, look: 'ink' }, deon_w: { premium: true, verified: false, look: 'sand' },
+      ...(premium.active && { [ME]: { premium: !!settings.show_badge, verified: false, look: settings.look ?? 'plain' } }),
+    }),
+    note() {},
+    feedAds: async () => (stats.ads && !premium.active ? [...ads] : []),
+    async reportAd(id) {
+      ads = ads.filter((a) => a.id !== id);
+    },
+    library: async (before) => (before ? [] : clips.map(({ url: _, ...c }) => c).reverse()),
     clips: async () => clips.map(({ url: _, ...c }) => c),
     async saveClip({ media, cover, ...c }) {
       if (clips.some((x) => x.id === c.id)) return;
@@ -342,6 +369,18 @@ export function demoApi(): Api {
       },
       async stopCampaign(code) {
         admin.campaigns = admin.campaigns.map((c) => (c.code === code ? { ...c, active: false } : c));
+      },
+      stats: async () => structuredClone(stats),
+      async turn(what, on) {
+        stats[what] = on;
+        if (what === 'premium') premium.on = on;
+      },
+      // The demo gives it to you, whoever is typed in.
+      async gift(_who, days) {
+        premium = days ? { on: premium.on, active: true, store: 'gift', product: 'gift', status: 'active', trial: false, expires_at: hoursAgo(-24 * days) } : { on: premium.on, active: false };
+      },
+      async verify(who, on) {
+        stats.verified = on ? [...new Set([...stats.verified, who])] : stats.verified.filter((v) => v !== who);
       },
       async release(count) {
         const n = Math.min(count, admin.waiting);

@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { useChats, useNotices } from '@/lib/data';
+import { billing } from '@/lib/billing';
+import { refresh, useChats, useNotices } from '@/lib/data';
 import { draft } from '@/lib/draft';
 import { send } from '@/lib/outbox';
 import { closeDays } from '@/lib/postDay';
@@ -38,7 +39,10 @@ export default function TabsLayout() {
 
   // Whenever the app opens or comes back online: upload what is waiting, then post finished days for people who asked for that.
   useEffect(() => {
-    const go = () => closeDays().then((n) => n && toast(n === 1 ? 'Your finished day was posted.' : `${n} finished days were posted.`));
+    const go = () => {
+      api.note('open');
+      return closeDays().then((n) => n && toast(n === 1 ? 'Your finished day was posted.' : `${n} finished days were posted.`));
+    };
     go();
     const timer = setInterval(send, 60_000);
     const sub = AppState.addEventListener('change', (state) => {
@@ -51,6 +55,12 @@ export default function TabsLayout() {
       if (Platform.OS === 'web') removeEventListener('online', go);
     };
   }, []);
+
+  // Purchases can finish at any time, such as after a parent approves or when the app was closed halfway.
+  useEffect(() => billing.start((said, active) => {
+    if (said) toast(said);
+    if (active) refresh('premium', 'marks', 'streak', 'ads', 'settings');
+  }), []);
 
   // Friends see you as online while the app is open and on screen. The server drops it after about two minutes.
   useEffect(() => {

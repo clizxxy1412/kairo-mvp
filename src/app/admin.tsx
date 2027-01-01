@@ -4,10 +4,11 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { refresh } from '@/lib/data';
+import { refresh, useHasPremium } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { unpack } from '@/lib/pack';
 import type { Report } from '@/lib/types';
+import { AdminPremium } from '@/ui/AdminPremium';
 import { Flipbook } from '@/ui/Flipbook';
 import { Avatar, Button, Failed, Field, Header, Icon, IconButton, Loading, OnMedia, Row, Sheet, T, Tag } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
@@ -27,6 +28,7 @@ export default function Admin() {
   const [uses, setUses] = useState('50');
   const [days, setDays] = useState('30');
   const [count, setCount] = useState('10');
+  const hasPremium = useHasPremium();
   const close = () => {
     setSheet(null);
     setAsking(null);
@@ -81,6 +83,8 @@ export default function Admin() {
           {data.paused.map((p) => (
             <Row key={p} icon="block" title={`@${p}`} note="Can look, but not post, comment or chat" right={<Button small kind="quiet" title="Undo" onPress={() => attempt(() => api.admin.unpause(p), `@${p} can post again.`, again)} />} />
           ))}
+
+          {hasPremium && <AdminPremium />}
         </ScrollView>
       )}
 

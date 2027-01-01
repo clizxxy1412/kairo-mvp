@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { api } from '@/lib/api';
 import { clipsOn } from '@/lib/daily';
-import { refresh, useClips, useHasDaily, useHasDirect } from '@/lib/data';
+import { refresh, useClips, useHasDaily, useHasDirect, usePremium } from '@/lib/data';
 import { length, today } from '@/lib/dates';
 import { titleOfTrack } from '@/lib/music';
 import { drop, editWaiting, send } from '@/lib/outbox';
@@ -17,6 +17,7 @@ import { Button, Empty, Failed, Field, Header, Icon, IconButton, Loading, OnMedi
 import { MusicSheet } from '@/ui/MusicSheet';
 import { goBack } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
+import { openPremium } from '@/ui/premium';
 import { Timer } from '@/ui/PostView';
 import { ClipThumb, nameOfDay } from '@/ui/TodayCard';
 import { color, radius, space } from '@/ui/theme';
@@ -73,6 +74,7 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
   const key = use.map((c) => c.id).sort().join();
   const video = useQuery({ queryKey: ['day', date, key], queryFn: () => loadDay(use), enabled: !!use.length, staleTime: Infinity, gcTime: 0, placeholderData: (old) => old });
   const canLook = useHasDirect();
+  const premium = usePremium();
   useMusic(music, !muted && !choosing && !!video.data);
 
   const clip = list.find((c) => c.id === picked);
@@ -132,6 +134,11 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
       if (await postDay(date, use, list.filter((c) => out.has(c.id) && !c.waiting), { caption: caption.trim(), visibility, music, before })) {
         toast(before ? 'Video updated.' : visibility === 'private' ? 'Saved. Only you can see it.' : 'Posted to your friends.');
         goBack();
+        // Once, after the very first daily video.
+        if (premium?.on && !premium.active && !before) {
+          const posts = await api.postsBy(api.userId()!).catch(() => []);
+          if (posts.filter((p) => p.daily).length === 1) openPremium('first_video');
+        }
       } else toast('This day was already posted from somewhere else. Here is the latest version.');
     } catch (e) {
       toast(e as Error);

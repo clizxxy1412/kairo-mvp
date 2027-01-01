@@ -14,6 +14,7 @@ import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostShe
 import { useCanShare } from './ShareSheet';
 import { color, space } from './theme';
 import { useFit } from './useFit';
+import { Marks } from './Marks';
 import { MusicLine } from './MusicLine';
 import { setMuted, useMusic, useMuted } from './useMusic';
 
@@ -75,9 +76,11 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
       <View pointerEvents="box-none" style={[s.info, { bottom: bottom + space.l }]}>
         {post.kind === 'timelapse' && post.duration_s > 0 && <Timer ref={timer} frames={clip.data} total={post.duration_s} />}
         <FocusPill focus={post.workout}>{post.visibility === 'private' && <Icon name="lock" size={16} />}</FocusPill>
-        <Pressable accessibilityRole="link" onPress={() => openPerson(post.user_id)}>
-          <T kind="strong">{post.name} <T kind="small" dim>{ago(post.created_at)}</T></T>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+          <Pressable accessibilityRole="link" onPress={() => openPerson(post.user_id)} style={{ flexShrink: 1 }}><T kind="strong" numberOfLines={1}>{post.name}</T></Pressable>
+          <Marks id={post.user_id} />
+          <T kind="small" dim>{ago(post.created_at)}</T>
+        </View>
         {!!post.caption && <T numberOfLines={3}>{post.caption}</T>}
         {post.held && <T kind="small">Hidden from friends while we look at reports about it.</T>}
         {post.music && <MusicLine music={post.music} />}

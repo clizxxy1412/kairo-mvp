@@ -30,6 +30,10 @@ export function ago(iso: string, now = Date.now()): string {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/** 'January 5, 2027' in the phone's own language, or 'Jan 5'. */
+export const dateOf = (iso: string, short?: boolean) =>
+  new Date(iso).toLocaleDateString(undefined, short ? { month: 'short', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' });
+
 /** The heading an item goes under in a list grouped by day. */
 export function dayGroup(iso: string, now: Day = today()): string {
   const day = dayOf(new Date(iso));
