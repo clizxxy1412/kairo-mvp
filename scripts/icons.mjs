@@ -8,12 +8,13 @@ import { pathToFileURL } from 'node:url';
 
 const VERSION = '1.97.0';
 const use = {
-  home: 'house', crew: 'users-round', inbox: 'inbox', me: 'user-round', props: 'biceps-flexed', comment: 'message-circle', share: 'forward', more: 'ellipsis',
+  home: 'house', crew: 'users-round', inbox: 'inbox', me: 'user-round', props: 'biceps-flexed', comment: 'message-circle', share: 'send', more: 'ellipsis',
   close: 'x', back: 'chevron-left', next: 'chevron-right', flip: 'switch-camera', pause: 'pause', play: 'play', moon: 'moon', camera: 'camera', check: 'check',
   plus: 'plus', addFriend: 'user-round-plus', settings: 'settings', lock: 'lock', send: 'send-horizontal', search: 'search', trash: 'trash', flag: 'flag',
   block: 'ban', nudge: 'hand', link: 'link', edit: 'pencil', calendar: 'calendar-days', reply: 'reply', pin: 'pin', chat: 'messages-square', list: 'list',
   trophy: 'trophy', leave: 'log-out', document: 'file-text', timelapse: 'timer', download: 'download',
   music: 'audio-lines', sound: 'volume-2', mute: 'volume-x', flame: 'flame', before: 'arrow-left', after: 'arrow-right', cloud: 'cloud-upload', repair: 'bandage',
+  shield: 'shield-check', paste: 'clipboard-paste', copy: 'copy',
 };
 
 // Lucide mixes shapes; one path per icon keeps the app's Icon component simple.

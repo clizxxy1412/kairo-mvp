@@ -8,6 +8,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { api } from '@/lib/api';
+import { useOnline } from '@/lib/data';
 import { icons, type IconName } from './icons';
 import { useReduceMotion } from './motion';
 import { color, font, motion, radius, space, type } from './theme';
@@ -118,17 +119,25 @@ export function Field({ label, hint, problem, style, ...rest }: TextInputProps &
   );
 }
 
-/** Someone's photo, or their initials. */
-export function Avatar({ person, size = 44, ring }: { person: { name: string; username: string; avatar_path: string | null }; size?: number; ring?: string }) {
+/** Someone's photo, or their initials. With an id it gets a dot while that friend is online. */
+export function Avatar({ id, person, size = 44, ring }: { id?: string; person: { name: string; username: string; avatar_path: string | null }; size?: number; ring?: string }) {
   const url = api.avatarUrl(person.avatar_path);
   const box = { width: size, height: size, borderRadius: size / 2 };
-  return (
+  const online = useOnline(id);
+  const dot = Math.max(10, Math.round(size * 0.24));
+  const face = (
     <View style={[box, s.avatar, { borderWidth: ring ? 2 : 0, borderColor: ring }]}>
       {url ? <Image source={{ uri: url }} style={StyleSheet.absoluteFill} contentFit="cover" /> : (
         <Text allowFontScaling={false} style={{ fontFamily: font.semibold, fontSize: size * 0.36, color: color.textPrimary }}>
           {person.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
         </Text>
       )}
+    </View>
+  );
+  return !online ? face : (
+    <View style={box}>
+      {face}
+      <View accessible accessibilityLabel="Online" style={[s.online, { width: dot, height: dot }]} />
     </View>
   );
 }
@@ -171,16 +180,19 @@ export function Row({ icon, left, title, note, onPress, danger, right }: {
   icon?: IconName; left?: ReactNode; title: string; note?: string; onPress?(): void; danger?: boolean; right?: ReactNode;
 }) {
   const tint = danger ? color.danger : color.textPrimary;
-  return (
-    <Pressable accessibilityRole={onPress ? 'button' : undefined} disabled={!onPress} onPress={onPress} style={({ pressed }) => [s.row, pressed && s.pressed]}>
+  const inside = (
+    <>
       {left ?? (icon && <Icon name={icon} tint={tint} />)}
       <View style={{ flex: 1 }}>
         <T kind="strong" tint={tint}>{title}</T>
         {!!note && <T kind="small" numberOfLines={2}>{note}</T>}
       </View>
       {right}
-    </Pressable>
+    </>
   );
+  // A row that does nothing itself must not be a disabled button: screen readers would call the switch in it disabled too.
+  if (!onPress) return <View style={s.row}>{inside}</View>;
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s.row, pressed && s.pressed]}>{inside}</Pressable>;
 }
 
 export function Empty({ title, body, children }: { title: string; body: string; children?: ReactNode }) {
@@ -259,6 +271,7 @@ const s = StyleSheet.create({
     ...type.body, paddingHorizontal: space.l, paddingVertical: space.m, outlineWidth: 0,
   },
   avatar: { overflow: 'hidden', backgroundColor: color.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  online: { position: 'absolute', right: 0, bottom: 0, borderRadius: radius.round, borderWidth: 2, borderColor: color.surface, backgroundColor: color.success },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.l, paddingBottom: space.s, gap: space.xs, minHeight: 56 },
   sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: color.scrim },
   sheet: {

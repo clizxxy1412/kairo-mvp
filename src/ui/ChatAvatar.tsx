@@ -12,7 +12,7 @@ export function ChatAvatar({ chat, size = 52 }: { chat: Chat; size?: number }) {
   return (
     <View style={{ width: size, height: size }}>
       {people.map((m, i) => (
-        <View key={m.id} style={{ position: 'absolute', left: i * (size - each), top: i * (size - each) }}><Avatar person={m} size={each} ring={i ? color.background : undefined} /></View>
+        <View key={m.id} style={{ position: 'absolute', left: i * (size - each), top: i * (size - each) }}><Avatar id={chat.direct ? m.id : undefined} person={m} size={each} ring={i ? color.background : undefined} /></View>
       ))}
     </View>
   );

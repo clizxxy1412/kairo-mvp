@@ -62,7 +62,7 @@ export default function Crew() {
           <Chats />
           {live.map(({ m }) => (
             <Pressable key={m.profile.id} accessibilityRole="link" onPress={() => openPerson(m.profile.id)} style={[card, s.line, { padding: space.m }]}>
-              <Avatar person={m.profile} size={44} ring={color.accent} />
+              <Avatar id={m.profile.id} person={m.profile} size={44} ring={color.accent} />
               <View style={{ flex: 1 }}>
                 <T kind="strong">{m.profile.name} is filming now</T>
                 <T kind="small">{m.live!.workout ? `${m.live!.workout}, ` : ''}{Math.max(1, Math.round((Date.now() - Date.parse(m.live!.started_at)) / 60000))} min in</T>
@@ -90,8 +90,8 @@ function Chats() {
     <Pop accessibilityRole="link" onPress={() => router.push('/chats')} style={[card, s.line, { padding: space.m }]}>
       <Icon name="chat" />
       <View style={{ flex: 1 }}>
-        <T kind="strong">Crew chat</T>
-        <T kind="small" numberOfLines={1}>{unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : chats.length ? names(chats.map((c) => c.name)) : 'Start a group chat with your friends'}</T>
+        <T kind="strong">Messages</T>
+        <T kind="small" numberOfLines={1}>{unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : chats.length ? names(chats.map((c) => c.name)) : 'Message a friend or start a group'}</T>
       </View>
       {unread > 0 && <Tag title="New" />}
       <Icon name="next" size={20} tint={color.textSecondary} />
@@ -108,7 +108,7 @@ function Person({ row: { m, week, streak, place }, mine }: { row: Placed<Member>
     <Pressable accessibilityRole="link" onPress={() => (mine ? router.navigate('/me') : openPerson(m.profile.id))} style={[card, s.person]}>
       <View style={s.line}>
         <T kind="title" accessibilityLabel={place ? `Place ${place}` : 'No place yet'} tint={place ? undefined : color.textSecondary} style={{ minWidth: 20, textAlign: 'center' }}>{place ?? '-'}</T>
-        <Avatar person={m.profile} size={46} ring={ringOf(m)} />
+        <Avatar id={m.profile.id} person={m.profile} size={46} ring={ringOf(m)} />
         <View style={{ flex: 1 }}>
           <T kind="heading" numberOfLines={1}>{mine ? 'You' : m.profile.name}</T>
           <T kind="small">{status(m)}</T>

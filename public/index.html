@@ -14,9 +14,22 @@
     <link rel="apple-touch-icon" href="%WEB_BASE%/icon-180.png" />
     <style>
       html, body { height: 100%; background: #FAF9F6; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+      /* Holding a finger on something must not select it like text on a web page. Fields you type in still can. */
+      body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      input, textarea { user-select: text; -webkit-user-select: text; }
+      img { -webkit-user-drag: none; pointer-events: none; }
       body { overflow: hidden; }
       #root { display: flex; height: 100%; flex: 1; }
-      #opening { position: fixed; inset: 0; margin: auto; }
+      /* A screen that can be swiped away: the browser only scrolls it up and down. */
+      [data-swipe], [data-swipe] * { touch-action: pan-y; }
+      #opening { position: fixed; z-index: 1; left: calc(max(0px, 50vw - 240px) + 16px); top: calc(50% - 27.25px); animation: drop 340ms both; }
+      @keyframes drop {
+        0% { translate: 0 -60vh; animation-timing-function: cubic-bezier(.5, 0, .9, .6); }
+        62% { translate: 0 0; animation-timing-function: cubic-bezier(.2, .6, .5, 1); }
+        80% { translate: 0 -14px; animation-timing-function: cubic-bezier(.5, 0, .8, .4); }
+        100% { translate: 0 0; }
+      }
+      @media (prefers-reduced-motion: reduce) { #opening { display: none; } }
       [role="button"], [role="link"], [role="tab"] { user-select: none; -webkit-user-select: none; touch-action: manipulation; }
       :focus-visible { outline: 2px solid #171717; outline-offset: 2px; }
       input:focus-visible { outline: none; }
@@ -24,13 +37,17 @@
   </head>
   <body>
     <noscript>%APP_NAME% needs JavaScript to run.</noscript>
-    <!-- The first frame of src/ui/Launch.tsx, shown while the code loads. Launch takes it away. -->
-    <svg width="100" height="100" viewBox="0 0 100 100" id="opening" aria-hidden="true">
+    <!-- The start of src/ui/Launch.tsx, shown while the code loads. Launch takes over once the plate has landed. -->
+    <svg width="51.6" height="51.6" viewBox="0 0 100 100" id="opening" aria-hidden="true">
       <circle cx="50" cy="50" r="50" fill="#171717" />
       <path d="M70.6 20.5A36 36 0 0 1 84.8 59.3M29.4 20.5A36 36 0 0 0 15.2 59.3" stroke="#FAF9F6" stroke-width="6" stroke-linecap="round" fill="none" />
       <circle cx="50" cy="45" r="10.7" fill="#FAF9F6" />
       <path fill="#FAF9F6" d="M36.75 70a2.75 2.75 0 0 1 5.5 0V81a2.5 2.5 0 0 0 5 0V70a2.75 2.75 0 0 1 5.5 0V81a2.5 2.5 0 0 0 5 0V70a2.75 2.75 0 0 1 5.5 0V79C63.25 89 54.5 88 54.5 98V101H45.5V98C45.5 88 36.75 89 36.75 79Z" />
     </svg>
+    <script>
+      // Turned back by as far as it is about to roll, so it stops upright.
+      opening.style.rotate = -(Math.min(innerWidth, 480) / 2 - 140 + 121.6 - 25.8 - 16) / 25.8 + 'rad';
+    </script>
     <div id="root"></div>
   </body>
 </html>

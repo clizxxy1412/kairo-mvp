@@ -1,8 +1,11 @@
 // Checks the database rules with real accounts. Needs a throwaway Supabase
 // project (or a local copy) with schema.sql and the migrations applied and email confirmation off:
-//   KAIRO_TEST_URL=… KAIRO_TEST_KEY=… npx tsx --test tests/backend.test.ts
+//   KAIRO_TEST_URL=… KAIRO_TEST_KEY=… KAIRO_TEST_SQL=… npx tsx --test tests/backend.test.ts
+// KAIRO_TEST_SQL is a command that runs SQL from its input on that database, such as
+// "docker exec -i supabase_db_t psql -U postgres -v ON_ERROR_STOP=1 -qtA". It makes the test admin.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
 import test, { before } from 'node:test';
 
 const url = process.env.KAIRO_TEST_URL!;
@@ -12,11 +15,12 @@ type User = { db: SupabaseClient; id: string; name: string };
 const anon = createClient(url, key, { auth: { persistSession: false } });
 const day = new Date().toISOString().slice(0, 10);
 const PPL = ['Push', null, 'Pull', null, 'Legs', null, null];
-let ann: User, bob: User, cat: User;
+let ann: User, bob: User, cat: User, dan: User;
+const sql = (q: string) => execSync(process.env.KAIRO_TEST_SQL!, { input: q, encoding: 'utf8' }).trim();
 
-async function join(name: string): Promise<User> {
+async function join(name: string, invite?: string): Promise<User> {
   const db = createClient(url, key, { auth: { persistSession: false, storageKey: name } });
-  const { data, error } = await db.auth.signUp({ email: `${name}.${tag}@example.com`, password: 'correct-horse' });
+  const { data, error } = await db.auth.signUp({ email: `${name}.${tag}@example.com`, password: 'correct-horse', options: { data: { invite } } });
   assert.ifError(error);
   const id = data.user!.id;
   assert.ifError((await db.from('profiles').insert({ id, name, username: `${name}_${tag}` })).error);
@@ -36,12 +40,14 @@ const cards = async (u: User) => (await u.db.from('post_cards').select('*')).dat
 const crew = async (u: User) => (await u.db.rpc('crew')).data as any[];
 
 before(async () => {
-  [ann, bob, cat] = await Promise.all(['ann', 'bob', 'cat'].map(join));
+  sql("update private.config set value = 0 where key = 'invite_required'; delete from private.attempts;");
+  [ann, bob, cat, dan] = await Promise.all(['ann', 'bob', 'cat', 'dan'].map((n) => join(n)));
+  sql(`select private.make_admin('dan_${tag}')`);
 });
 
 test('signed-out visitors get nothing', async () => {
-  for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages']) refused(await anon.from(t).select('*'));
-  for (const f of ['crew', 'my_chats', 'schema_version']) refused(await anon.rpc(f));
+  for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages', 'comment_likes', 'presence']) refused(await anon.from(t).select('*'));
+  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct']) refused(await anon.rpc(f));
 });
 
 test('usernames are unique and well formed', async () => {
@@ -364,6 +370,219 @@ test('group chats: members only, friends only, and shared workouts stay with fri
   assert.equal((await chats(ann)).length, 1);
 });
 
+/** Two new friends, and a stranger to both. */
+async function trio(name: string) {
+  const [x, y, z] = await Promise.all(['a', 'b', 'c'].map((n) => join(name + n)));
+  await x.db.rpc('add_friend', { target: y.id });
+  await y.db.rpc('add_friend', { target: x.id });
+  return [x, y, z];
+}
+const admin = async (f: string, args = {}) => {
+  const r = await dan.db.rpc(f, args);
+  assert.ifError(r.error);
+  return r.data as any;
+};
+
+test('likes on comments and the list of who liked a post respect friends and blocks', async () => {
+  const [x, y, z] = await trio('like');
+  await z.db.rpc('add_friend', { target: x.id });
+  await x.db.rpc('add_friend', { target: z.id });
+  const p = (await post(x)).row.id;
+  const note = (await x.db.from('comments').insert({ post_id: p, user_id: x.id, body: 'hello' }).select('id').single()).data!.id;
+  for (const u of [y, z]) {
+    assert.ifError((await u.db.from('comment_likes').insert({ comment_id: note, user_id: u.id })).error);
+    assert.ifError((await u.db.from('props').insert({ post_id: p, user_id: u.id })).error);
+  }
+  refused(await y.db.from('comment_likes').insert({ comment_id: note, user_id: y.id }));
+  refused(await y.db.from('comment_likes').insert({ comment_id: note, user_id: x.id }));
+  refused(await cat.db.from('comment_likes').insert({ comment_id: note, user_id: cat.id }));
+  assert.equal((await cat.db.from('comment_likes').select('*')).data!.filter((l) => l.comment_id === note).length, 0);
+  assert.equal((await cat.db.from('props').select('*').eq('post_id', p)).data!.length, 0);
+
+  // The exact request older versions of the app make for comments.
+  const read = await y.db.from('comments').select('id, body, parent_id, pinned, author:profiles(id, name)').eq('post_id', p);
+  assert.ifError(read.error);
+  assert.equal(read.data!.length, 1);
+  const withLikes = (await x.db.from('comments').select('id, author:profiles(name), fans:comment_likes(user_id)').eq('post_id', p)).data as any[];
+  assert.deepEqual(withLikes[0].fans.map((f: any) => f.user_id).sort(), [y.id, z.id].sort());
+
+  const liked = async () => (await x.db.from('notifications').select('type').eq('type', 'like')).data!.length;
+  assert.equal(await liked(), 2);
+  await z.db.from('comment_likes').delete().match({ comment_id: note, user_id: z.id });
+  assert.equal(await liked(), 1);
+
+  const who = async (u: User) => (await u.db.from('props').select('user_id, who:profiles(name)').eq('post_id', p)).data!.map((r) => r.user_id).sort();
+  assert.deepEqual(await who(y), [y.id, z.id].sort());
+  await y.db.from('blocks').insert({ blocker: y.id, blocked: z.id });
+  assert.deepEqual(await who(y), [y.id]);
+  assert.deepEqual(await who(z), [z.id]);
+  assert.equal((await cards(y)).find((c) => c.id === p).prop_count, 1);
+});
+
+test('only friends can tell who is online, and it can be turned off', async () => {
+  const [x, y, z] = await trio('here');
+  const online = async (u: User) => (await crew(u)).find((m) => m.profile.id === x.id)?.online;
+  assert.equal(await online(y), false);
+  assert.ifError((await x.db.rpc('i_am_here')).error);
+  assert.equal(await online(y), true);
+  assert.equal(await online(z), undefined);
+  refused(await y.db.from('presence').select('*'));
+  assert.ifError((await x.db.from('settings').upsert({ user_id: x.id, show_online: false })).error);
+  assert.equal(await online(y), false);
+  await x.db.rpc('i_am_here');
+  assert.equal(await online(y), false);
+  await x.db.from('settings').upsert({ user_id: x.id, show_online: true });
+  await x.db.rpc('i_am_here');
+  sql(`update public.presence set seen_at = now() - interval '4 minutes' where user_id = '${x.id}'`);
+  assert.equal(await online(y), false);
+});
+
+test('admin tools refuse everyone else', async () => {
+  for (const [f, args] of [['admin_home', {}], ['admin_release', { how_many: 5 }], ['admin_require_invites', { yes: true }], ['admin_handle', { report: 1, what: 'remove' }],
+    ['admin_campaign', { new_code: 'freeforall', new_label: 'x', uses: 5, days: 0 }], ['admin_stop_campaign', { old_code: 'x' }], ['admin_unpause', { who: 'x' }]] as const) {
+    refused(await bob.db.rpc(f, args));
+    refused(await anon.rpc(f, args));
+  }
+  assert.equal((await bob.db.rpc('my_access')).data.admin, false);
+  assert.equal((await dan.db.rpc('my_access')).data.admin, true);
+});
+
+test('invite-only signups: codes, limits, campaigns and the waitlist', async () => {
+  const host = await join('host');
+  const early = createClient(url, key, { auth: { persistSession: false, storageKey: 'early' } });
+  const earlyId = (await early.auth.signUp({ email: `early.${tag}@example.com`, password: 'correct-horse' })).data.user!.id;
+  const code = (await host.db.from('invites').select('code').single()).data!.code;
+  const left = async () => (await host.db.rpc('my_access')).data.invites;
+  const signUp = (name: string, invite?: string) =>
+    createClient(url, key, { auth: { persistSession: false, storageKey: name } }).auth.signUp({ email: `${name}.${tag}@example.com`, password: 'correct-horse', options: { data: { invite } } });
+  const state = async (invite: string) => (await anon.rpc('check_invite', { invite })).data;
+
+  // While signups are open nobody needs a code, a wrong one does no harm, and a right one costs nothing.
+  assert.equal((await anon.rpc('app_status')).data.invite_required, false);
+  await join('open0', 'nonsense');
+  await join('open1', code);
+  assert.deepEqual([(await left()).left, (await left()).total], [5, 5]);
+
+  try {
+    await admin('admin_require_invites', { yes: true });
+    assert.equal((await anon.rpc('app_status')).data.invite_required, true);
+    refused(await signUp('none'));
+    refused(await signUp('wrong', 'nonsense'));
+    assert.deepEqual(await state(` ${code.toUpperCase()} `), { state: 'ok', from: 'host' });
+    assert.equal((await state('nonsense')).state, 'unknown');
+
+    // Seven people use five invites at the same moment.
+    const rush = await Promise.all(Array.from({ length: 7 }, (_, i) => signUp(`rush${i}`, code)));
+    assert.equal(rush.filter((r) => !r.error).length, 5);
+    assert.equal((await left()).left, 0);
+    assert.equal((await state(code)).state, 'used_up');
+    // A 7-day streak earns more.
+    sql(`insert into public.clips (id, user_id, kind, media_path, cover_path, local_date, recorded_at, counts)
+      select gen_random_uuid(), '${host.id}', 'photo', '${host.id}/' || n || '.jpg', '${host.id}/' || n || '.jpg', current_date - n, now() - n * interval '1 day', true from generate_series(0, 6) n;
+      update public.clips set counts = true where user_id = '${host.id}'`);
+    assert.deepEqual([(await left()).left, (await left()).total], [3, 8]);
+
+    // Someone who signed up before the switch still needs a code to finish.
+    refused(await early.from('profiles').insert({ id: earlyId, name: 'early', username: `early_${tag}` }));
+    assert.equal((await early.from('profiles').select('id')).data!.length, 0);
+    assert.equal((await early.rpc('use_invite', { invite: 'nonsense' })).data, 'unknown');
+    assert.equal((await early.rpc('use_invite', { invite: code })).data, 'ok');
+    assert.equal((await early.rpc('use_invite', { invite: code })).data, 'ok');
+    assert.ifError((await early.from('profiles').insert({ id: earlyId, name: 'early', username: `early_${tag}` })).error);
+    assert.equal((await left()).left, 2);
+
+    const club = `club${tag}`;
+    await admin('admin_campaign', { new_code: club.toUpperCase(), new_label: 'Test club', uses: 1, days: 7 });
+    refused(await dan.db.rpc('admin_campaign', { new_code: club, new_label: 'Again', uses: 1, days: 0 }));
+    refused(await dan.db.rpc('admin_campaign', { new_code: 'ab', new_label: 'Short', uses: 1, days: 0 }));
+    const pair = await Promise.all([signUp('club1', club), signUp('club2', club)]);
+    assert.equal(pair.filter((r) => !r.error).length, 1);
+    assert.equal((await admin('admin_home')).campaigns.find((c: any) => c.code === club).used, 1);
+    await admin('admin_campaign', { new_code: `${club}b`, new_label: 'Stopped', uses: 9, days: 0 });
+    await admin('admin_stop_campaign', { old_code: `${club}b` });
+    assert.equal((await state(`${club}b`)).state, 'ended');
+
+    // The waitlist lets in whoever has waited longest, once each.
+    sql('delete from private.waitlist; delete from private.attempts;');
+    const wait = async (n: string) => (await anon.rpc('join_waitlist', { address: `${n}.${tag}@example.com` })).data;
+    assert.equal(await wait('Wait1'), 'ok');
+    assert.equal(await wait('wait2'), 'ok');
+    assert.equal(await wait('wait1'), 'ok');
+    assert.equal((await anon.rpc('join_waitlist', { address: 'not an address' })).data, 'invalid');
+    refused(await signUp('wait1'));
+    assert.equal(await admin('admin_release', { how_many: 1 }), 1);
+    assert.deepEqual((await admin('admin_home')).released, [`wait1.${tag}@example.com`]);
+    assert.ifError((await signUp('wait1')).error);
+    refused(await signUp('wait2'));
+    assert.deepEqual((await admin('admin_home')).released, []);
+
+    // Guessing gets slowed down, even for a code that would have worked.
+    for (let i = 0; i < 10; i++) await state(`guess${i}`);
+    assert.equal((await state(code)).state, 'wait');
+    assert.equal((await early.rpc('use_invite', { invite: 'guess' })).data, 'wait');
+    // People who are already in are not affected.
+    assert.ifError((await createClient(url, key, { auth: { persistSession: false } }).auth.signInWithPassword({ email: `bob.${tag}@example.com`, password: 'correct-horse' })).error);
+  } finally {
+    sql("update private.config set value = 0 where key = 'invite_required'; delete from private.attempts;");
+  }
+});
+
+test('words that are never allowed are refused, and ordinary swearing is not', async () => {
+  const [x] = await trio('word');
+  const own = await post(x, { caption: 'hell of a damn session, spicy' });
+  assert.ifError(own.error);
+  refused(await post(x, { caption: 'go kill yourself' }));
+  refused(await x.db.from('posts').update({ caption: 'KYS' }).eq('id', own.row.id));
+  refused(await x.db.from('comments').insert({ post_id: own.row.id, user_id: x.id, body: 'kys!' }));
+  refused(await x.db.from('profiles').update({ bio: 'kys' }).eq('id', x.id));
+  refused(await x.db.from('profiles').update({ username: 'kys_now' }).eq('id', x.id));
+  assert.ifError((await x.db.from('profiles').update({ bio: 'monkeys and skyscrapers' }).eq('id', x.id)).error);
+  // Older things people wrote can still be made private.
+  assert.ifError((await x.db.from('posts').update({ visibility: 'private' }).eq('id', own.row.id)).error);
+});
+
+test('two reports hide a post until an admin decides', async () => {
+  const [x, y, z] = await trio('mod');
+  await z.db.rpc('add_friend', { target: x.id });
+  await x.db.rpc('add_friend', { target: z.id });
+  const w = await join('modd');
+  await w.db.rpc('add_friend', { target: x.id });
+  await x.db.rpc('add_friend', { target: w.id });
+  const p = (await post(x, { caption: 'look' })).row;
+  const report = (u: User) => u.db.from('reports').insert({ reporter: u.id, post_id: p.id, reason: 'test' });
+  const file = async (u: User) => !(await u.db.storage.from('media').createSignedUrl(p.media_path, 60)).error;
+  refused(await report(cat)); // not a friend, so there is nothing to report
+  assert.equal(await file(dan), false);
+  assert.ifError((await report(y)).error);
+  await report(y);
+  assert.equal((await cards(w)).length, 1);
+  assert.ifError((await report(z)).error);
+  assert.equal((await cards(w)).length, 0);
+  assert.equal(await file(w), false);
+  assert.equal((await cards(x)).find((c) => c.id === p.id).held, true);
+  refused(await x.db.from('posts').update({ held: false }).eq('id', p.id));
+
+  const queue = async () => (await admin('admin_home')).reports.filter((r: any) => r.person.id === x.id);
+  const [first] = await queue();
+  assert.deepEqual([first.kind, first.words, first.held, first.files.length], ['post', 'Legs look', true, 2]);
+  assert.equal(await file(dan), true);
+  await admin('admin_handle', { report: first.id, what: 'keep' });
+  assert.equal((await queue()).length, 0);
+  assert.equal(await file(dan), false);
+  assert.equal((await cards(w)).length, 1);
+
+  assert.ifError((await report(w)).error);
+  const [again] = await queue();
+  assert.equal((await dan.db.storage.from('media').remove(again.files)).data!.length, 2);
+  await admin('admin_handle', { report: again.id, what: 'pause' });
+  assert.equal((await cards(x)).length, 0);
+  assert.deepEqual((await x.db.storage.from('media').list(x.id)).data, []);
+  refused(await post(x));
+  assert.equal((await x.db.rpc('my_access')).data.paused, true);
+  await admin('admin_unpause', { who: `moda_${tag}` });
+  assert.ifError((await post(x)).error);
+});
+
 test('reporting hides the post for the reporter only', async () => {
   const [card] = await cards(cat);
   assert.ifError((await cat.db.from('reports').insert({ reporter: cat.id, post_id: card.id, reason: 'test' })).error);
@@ -389,4 +608,83 @@ test('deleting an account removes the person and everything they made', async ()
   assert.equal((await cat.db.from('profiles').select('id').eq('id', id)).data!.length, 0);
   assert.equal((await crew(cat)).length, 1);
   refused(await createClient(url, key).auth.signInWithPassword({ email: `ann.${tag}@example.com`, password: 'correct-horse' }));
+});
+
+test('direct messages: one chat for two friends, which nobody else can get into', async () => {
+  const [eve, fay, gus] = await Promise.all(['dmeve', 'dmfay', 'dmgus'].map((n) => join(n)));
+  const friends = async (a: User, b: User) => {
+    assert.ifError((await a.db.rpc('add_friend', { target: b.id })).error);
+    assert.ifError((await b.db.rpc('add_friend', { target: a.id })).error);
+  };
+  const open = (a: User, b: User) => a.db.rpc('open_direct', { person: b.id });
+  const chats = async (u: User) => (await u.db.rpc('my_chats')).data as any[];
+  const say = (u: User, chat: string, body: string) => u.db.from('messages').insert({ chat_id: chat, user_id: u.id, body });
+
+  refused(await open(eve, fay));
+  refused(await open(eve, eve));
+  await friends(eve, fay);
+  await friends(eve, gus);
+  // Both open it at the same moment, and there is still only one.
+  const made = await Promise.all([open(eve, fay), open(fay, eve), open(eve, fay)]);
+  made.forEach((r) => assert.ifError(r.error));
+  const chat = made[0].data as string;
+  assert.equal(new Set(made.map((r) => r.data)).size, 1);
+  assert.ifError((await say(eve, chat, 'hi')).error);
+  const [theirs] = await chats(fay);
+  assert.deepEqual([theirs.direct, theirs.unread, theirs.last.body, theirs.members.length], [true, 1, 'hi', 2]);
+
+  refused(await eve.db.rpc('add_to_chat', { chat, people: [gus.id] }));
+  refused(await gus.db.from('chat_members').insert({ chat_id: chat, user_id: gus.id }));
+  refused(await say(gus, chat, 'let me in'));
+  assert.equal((await gus.db.from('messages').select('*').eq('chat_id', chat)).data!.length, 0);
+  // Neither can leave or throw the other out.
+  for (const who of [eve, fay]) await eve.db.from('chat_members').delete().match({ chat_id: chat, user_id: who.id });
+  assert.equal((await chats(eve))[0].members.length, 2);
+
+  // No longer friends: both can read it, neither can write.
+  assert.ifError((await fay.db.from('friendships').delete().match({ user_a: [eve.id, fay.id].sort()[0], user_b: [eve.id, fay.id].sort()[1] })).error);
+  refused(await say(eve, chat, 'hello?'));
+  refused(await open(eve, fay));
+  assert.equal((await eve.db.from('messages').select('*').eq('chat_id', chat)).data!.length, 1);
+  await friends(eve, fay);
+  assert.ifError((await say(fay, chat, 'back')).error);
+
+  // Blocking puts it out of sight for both.
+  assert.ifError((await fay.db.from('blocks').insert({ blocker: fay.id, blocked: eve.id })).error);
+  assert.equal((await chats(eve)).length + (await chats(fay)).length, 0);
+  refused(await say(eve, chat, 'hello?'));
+
+  // Deleting an account takes the chat with it.
+  const other = (await open(eve, gus)).data as string;
+  assert.ifError((await say(eve, other, 'bye')).error);
+  assert.ifError((await eve.db.rpc('delete_account')).error);
+  assert.equal(sql(`select count(*) from public.chats where id in ('${chat}', '${other}')`), '0');
+  assert.equal((await chats(gus)).length, 0);
+});
+
+test('text and length on a clip: only its owner can set them, within limits', async () => {
+  const clip = async (u: User, extra = {}) => {
+    const id = crypto.randomUUID();
+    const media_path = `${u.id}/${id}.ktl`;
+    const cover_path = `${u.id}/${id}.jpg`;
+    for (const p of [media_path, cover_path]) assert.ifError((await u.db.storage.from('media').upload(p, new Uint8Array([1]))).error);
+    return { id, error: (await u.db.from('clips').insert({ id, user_id: u.id, kind: 'photo', media_path, cover_path, duration_s: 0, local_date: day, recorded_at: new Date().toISOString(), ...extra })).error };
+  };
+  const read = async (id: string) => (await bob.db.from('clips').select('overlay, overlay_y, hold_s').eq('id', id).single()).data!;
+  const mine = await clip(bob, { overlay: 'Leg day', overlay_y: 0.2, hold_s: 10 });
+  assert.ifError(mine.error);
+  assert.deepEqual(await read(mine.id), { overlay: 'Leg day', overlay_y: 0.2, hold_s: 10 });
+  const set = (u: User, look: object) => u.db.from('clips').update(look).eq('id', mine.id);
+  assert.ifError((await set(bob, { overlay: 'Done', hold_s: null })).error);
+  await set(cat, { overlay: 'Mine now' });
+  assert.equal((await read(mine.id)).overlay, 'Done');
+  for (const bad of [{ hold_s: 31 }, { hold_s: 0 }, { overlay: 'x'.repeat(81) }, { overlay_y: 2 }]) refused(await set(bob, bad));
+  const word = 'badwordfortest';
+  sql(`insert into private.blocked_words values ('${word}') on conflict do nothing`);
+  refused(await set(bob, { overlay: word }));
+  // While uploading, the clip is kept and only the text is dropped.
+  const other = await clip(bob, { overlay: word });
+  assert.ifError(other.error);
+  assert.equal((await read(other.id)).overlay, '');
+  sql(`delete from private.blocked_words where pattern = '${word}'`);
 });

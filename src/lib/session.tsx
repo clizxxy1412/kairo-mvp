@@ -41,6 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 const INVITE = 'kairo.invite';
 export const pendingInvite = {
   save: (code: string) => AsyncStorage.setItem(INVITE, code),
+  look: () => AsyncStorage.getItem(INVITE),
   async take() {
     const code = await AsyncStorage.getItem(INVITE);
     if (code) await AsyncStorage.removeItem(INVITE);

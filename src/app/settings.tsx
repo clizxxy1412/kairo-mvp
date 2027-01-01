@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { queries, refresh, useSettings } from '@/lib/data';
+import { queries, refresh, useAccess, useHasSocial, useSettings } from '@/lib/data';
 import { today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { Button, Field, Header, IconButton, Row, Sheet, T } from '@/ui/kit';
@@ -14,6 +14,8 @@ import { color, space } from '@/ui/theme';
 export default function Settings() {
   const me = useMe();
   const settings = useSettings();
+  const hasSocial = useHasSocial();
+  const access = useAccess();
   const [sheet, setSheet] = useState<'password' | 'blocked' | 'delete' | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -27,6 +29,11 @@ export default function Settings() {
     attempt(async () => {
       queries.setQueryData(['settings'], await api.saveSettings({ auto_post_from: on ? today() : null }));
     }, on ? 'Finished days will post by themselves.' : 'You will review every video first.');
+  const online = (on: boolean) =>
+    attempt(async () => {
+      queries.setQueryData(['settings'], await api.saveSettings({ show_online: on }));
+      if (on) await api.hereNow();
+    }, on ? 'Your friends can see when you are online.' : 'Nobody can see when you are online.');
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
     await attempt(work, done, () => setSheet(null));
@@ -42,6 +49,11 @@ export default function Settings() {
           <Row icon="calendar" title="Post finished days for me" note={settings.auto_post_from ? 'When a day is over, its video posts to your friends the next time you open the app' : 'Off. You review every video before it posts'}
             right={<Switch accessibilityLabel="Post finished days for me" value={!!settings.auto_post_from} onValueChange={auto} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
         )}
+        {settings && hasSocial && (
+          <Row icon="crew" title="Show when I am online" note={settings.show_online ? 'Only your friends can see it' : 'Off. Nobody can see it'}
+            right={<Switch accessibilityLabel="Show when I am online" value={settings.show_online} onValueChange={online} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
+        )}
+        {access?.admin && <Row icon="shield" title="Admin" note="Reports, invites and the waitlist" onPress={() => router.push('/admin')} />}
         <Row icon="block" title="Blocked people" onPress={() => open('blocked')} />
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
         <Row icon="document" title="Privacy policy" onPress={() => router.push('/legal/privacy')} />

@@ -1,14 +1,14 @@
 // One day's clips become one short video. Everything here is plain data in, plain
 // data out, so the same clips always give the same video.
 import type { Day } from './dates.ts';
-import type { Frame } from './pack.ts';
+import { FPS, MAX_HOLD, type Frame } from './pack.ts';
 
-export type Part = { kind: 'timelapse' | 'photo'; frames: Frame[]; duration_s: number };
+export type Part = { kind: 'timelapse' | 'photo'; frames: Frame[]; duration_s: number; overlay?: string; overlay_y?: number; hold_s?: number | null };
 
 /** About 15 seconds at 12 frames a second. */
 export const DAILY_FRAMES = 180;
 const LEAST = 6;
-/** How long a photo stays on screen, in frames. */
+/** How long a photo stays on screen, in frames, unless someone chose a length. */
 const PHOTO_HOLD = 18;
 
 const spread = <T,>(list: T[], n: number): T[] =>
@@ -22,8 +22,10 @@ export function combine(parts: Part[], budget = DAILY_FRAMES): Frame[] {
   return clips.flatMap((p) => {
     const at = before;
     before += p.duration_s;
-    if (p.kind === 'photo') return [{ t: at, jpeg: p.frames[0].jpeg, hold: Math.min(PHOTO_HOLD, each) }];
-    return spread(p.frames, each).map((f) => ({ t: at + f.t, jpeg: f.jpeg }));
+    const text = p.overlay?.trim();
+    const words = text ? { say: { text, y: p.overlay_y ?? 0.5 } } : {};
+    if (p.kind === 'photo') return [{ t: at, jpeg: p.frames[0].jpeg, hold: p.hold_s ? Math.min(MAX_HOLD, p.hold_s * FPS) : Math.min(PHOTO_HOLD, each), ...words }];
+    return spread(p.frames, each).map((f) => ({ t: at + f.t, jpeg: f.jpeg, ...words }));
   });
 }
 

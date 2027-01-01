@@ -17,7 +17,7 @@ export function PeoplePicker({ picked, onChange, without = [] }: { picked: strin
           <Pop key={p.id} accessibilityRole="checkbox" accessibilityLabel={p.name} accessibilityState={{ checked: on }}
             onPress={() => onChange(on ? picked.filter((id) => id !== p.id) : [...picked, p.id])}
             style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 56 }}>
-            <Avatar person={p} size={40} ring={on ? color.accent : undefined} />
+            <Avatar id={p.id} person={p} size={40} ring={on ? color.accent : undefined} />
             <T kind="strong" style={{ flex: 1 }}>{p.name}</T>
             <Icon name={on ? 'check' : 'plus'} tint={on ? undefined : color.textSecondary} />
           </Pop>

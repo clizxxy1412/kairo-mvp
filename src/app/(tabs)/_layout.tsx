@@ -1,15 +1,15 @@
 import { router, Tabs } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { refresh, useChats, useNotices } from '@/lib/data';
+import { useChats, useNotices } from '@/lib/data';
 import { draft } from '@/lib/draft';
 import { send } from '@/lib/outbox';
 import { closeDays } from '@/lib/postDay';
-import { pendingInvite } from '@/lib/session';
 import type { IconName } from '@/ui/icons';
-import { Icon, Pop, T, Tag, toast } from '@/ui/kit';
+import { InviterSheet } from '@/ui/InviterSheet';
+import { Icon, MAX_WIDTH, Pop, T, Tag, toast } from '@/ui/kit';
 import { useReduceMotion } from '@/ui/motion';
 import { color, font, motion, radius, space } from '@/ui/theme';
 
@@ -25,17 +25,6 @@ const TABS: { name: string; path: '/' | '/crew' | '/inbox' | '/me'; label: strin
 export default function TabsLayout() {
   useEffect(() => {
     (async () => {
-      const code = await pendingInvite.take();
-      if (code) {
-        try {
-          await api.acceptInvite(code);
-          refresh('crew', 'relations', 'posts');
-          toast('You are in the crew.');
-          router.navigate('/crew');
-        } catch (e) {
-          toast(e as Error);
-        }
-      }
       if (await draft.load()) router.push('/record');
     })();
   }, []);
@@ -63,10 +52,34 @@ export default function TabsLayout() {
     };
   }, []);
 
+  // Friends see you as online while the app is open and on screen. The server drops it after about two minutes.
+  useEffect(() => {
+    const here = () => AppState.currentState === 'active' && api.hereNow().catch(() => {});
+    here();
+    const timer = setInterval(here, 60_000);
+    const sub = AppState.addEventListener('change', here);
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+
+  // Tabs slide in from the side they are on, together with the gold line.
+  const reduce = useReduceMotion();
+  const wide = Math.min(useWindowDimensions().width, MAX_WIDTH);
   return (
-    <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.background } }} tabBar={({ state }) => <Bar current={state.routes[state.index].name} />}>
+    <>
+    <Tabs screenOptions={{
+      headerShown: false, lazy: false, sceneStyle: { backgroundColor: color.background },
+      ...(!reduce && {
+        transitionSpec: { animation: 'timing', config: { duration: motion.slow, easing: Easing.out(Easing.cubic) } },
+        sceneStyleInterpolator: ({ current }) => ({ sceneStyle: { transform: [{ translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-wide, 0, wide] }) }] } }),
+      }),
+    }} tabBar={({ state }) => <Bar current={state.routes[state.index].name} />}>
       {TABS.map((t) => <Tabs.Screen key={t.name} name={t.name} options={{ title: t.label }} />)}
     </Tabs>
+    <InviterSheet />
+    </>
   );
 }
 

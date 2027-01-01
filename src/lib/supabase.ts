@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { PAGE, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
+import { INVITE_PROBLEM } from './invite';
+import { PAGE, type Access, type AdminHome, type Api, type Chat, type Clip, type Comment, type InviteCheck, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -13,6 +14,7 @@ function explain(e: Failure): Error {
   const m = e.message ?? '';
   if (/profiles_username_key/.test(m)) return new Error('That username is taken. Try another one.');
   if (/Invalid login credentials/i.test(m)) return new Error('Wrong email or password.');
+  if (/invite_/.test(m)) return new Error('You need an invite to finish signing up.');
   if (/already registered/i.test(m)) return new Error('That email already has an account. Sign in instead.');
   if (/Failed to fetch|Load failed|NetworkError|Network request failed/i.test(m))
     return new Error('No connection. Check your internet and try again.');
@@ -67,7 +69,17 @@ export function supabaseApi(url: string, key: string): Api {
   }
 
   const updated = () => has(1);
-  const CLIP = 'id, kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, state, place';
+  const SETTINGS = async () => `time_zone, auto_post_from, auto_audience${(await has(5)) ? ', show_online' : ''}`;
+  /** For calls people make before signing in, which the database may not have yet. */
+  async function early<T>(call: PromiseLike<{ data: unknown; error: Failure | null }>, missing: T): Promise<T> {
+    const r = await call;
+    if (r.error?.code === 'PGRST202') return missing;
+    if (r.error) throw explain(r.error);
+    return r.data as T;
+  }
+  const inviteOnly = async () => (await early(db.rpc('app_status'), { invite_required: false })).invite_required;
+  const checkInvite = (invite: string) => early<InviteCheck>(db.rpc('check_invite', { invite }), { state: 'ok', from: null });
+  const CLIP = async () => `id, kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, state, place${(await has(6)) ? ', overlay, overlay_y, hold_s' : ''}`;
   /** Uploads a file that may already be there from an earlier try. */
   async function upOnce(path: string, bytes: Uint8Array, type: string) {
     const r = await media.upload(path, file(bytes, type), { contentType: type, cacheControl: '31536000' });
@@ -99,8 +111,14 @@ export function supabaseApi(url: string, key: string): Api {
       });
       return () => data.subscription.unsubscribe();
     },
-    async signUp(email, password) {
-      const d = ok(await db.auth.signUp({ email, password }));
+    async signUp(email, password, invite) {
+      const r = await db.auth.signUp({ email, password, options: { data: invite ? { invite } : {} } });
+      // The sign-in service hides why the database said no, so ask.
+      if (r.error && /Database error/i.test(r.error.message) && (await inviteOnly())) {
+        const { state } = invite ? await checkInvite(invite) : { state: 'ok' as const };
+        throw new Error(state === 'ok' ? 'New accounts need an invite. If you are on the waitlist, your spot is not open yet.' : INVITE_PROBLEM[state]);
+      }
+      const d = ok(r);
       if (!d.session) throw new Error('Check your email for a confirmation link, then sign in.');
     },
     async signIn(email, password) {
@@ -117,6 +135,13 @@ export function supabaseApi(url: string, key: string): Api {
       await emptyFolder(avatars);
       ok(await db.rpc('delete_account'));
       await db.auth.signOut({ scope: 'local' });
+    },
+
+    inviteOnly,
+    checkInvite,
+    joinWaitlist: (address) => early(db.rpc('join_waitlist', { address }), 'ok' as const),
+    async useInvite(invite) {
+      return ok(await db.rpc('use_invite', { invite }));
     },
 
     userId: () => uid,
@@ -178,26 +203,32 @@ export function supabaseApi(url: string, key: string): Api {
       ok(saved);
     },
     hasDaily: () => has(4),
+    hasSocial: () => has(5),
+    hasDirect: () => has(6),
     async clips() {
       const since = new Date(Date.now() - 31 * 86400e3).toISOString();
-      const rows = (ok(await db.from('clips').select(CLIP).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as Omit<Clip, 'coverUrl'>[];
+      const rows = (ok(await db.from('clips').select(await CLIP()).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as unknown as Omit<Clip, 'coverUrl'>[];
       // Only days that can still be opened need pictures.
       const recent = new Date(Date.now() - 3 * 86400e3).toISOString();
       const open = new Set(rows.filter((c) => c.state === 'new' || c.recorded_at > recent).map((c) => c.local_date));
       await sign(rows.flatMap((c) => (open.has(c.local_date) ? c.cover_path : [])));
       return rows.map((c) => ({ ...c, coverUrl: links.get(c.cover_path)?.url ?? '' }));
     },
-    async saveClip({ id, kind, media: bytes, cover, focus, duration_s, local_date, recorded_at }) {
+    async saveClip({ id, kind, media: bytes, cover, focus, duration_s, local_date, recorded_at, overlay, overlay_y, hold_s }) {
       if (!(await has(4))) throw new Error('Clips can be uploaded once the server is updated.');
       const cover_path = `${my()}/${id}.jpg`;
       const media_path = kind === 'photo' ? cover_path : `${my()}/${id}.ktl`;
       if (kind !== 'photo') await upOnce(media_path, bytes, 'application/octet-stream');
       await upOnce(cover_path, kind === 'photo' ? bytes : cover, 'image/jpeg');
-      const r = await db.from('clips').insert({ id, user_id: my(), kind, media_path, cover_path, focus, duration_s, local_date, recorded_at });
+      const look = (await has(6)) ? { overlay: overlay ?? '', overlay_y: overlay_y ?? 0.5, hold_s: hold_s ?? null } : {};
+      const r = await db.from('clips').insert({ id, user_id: my(), kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, ...look });
       if (r.error?.code !== '23505') ok(r);
     },
     async setFocus(id, focus) {
       ok(await db.from('clips').update({ focus }).eq('id', id));
+    },
+    async setLook(id, look) {
+      ok(await db.from('clips').update(look).eq('id', id));
     },
     async deleteClip(c) {
       ok(await db.from('clips').delete().eq('id', c.id));
@@ -231,11 +262,11 @@ export function supabaseApi(url: string, key: string): Api {
       return r.data.posted;
     },
     async settings() {
-      const row = ok(await db.from('settings').select('time_zone, auto_post_from, auto_audience').eq('user_id', my()).maybeSingle());
-      return (row as Settings | null) ?? { time_zone: '', auto_post_from: null, auto_audience: 'friends' };
+      const row = ok(await db.from('settings').select(await SETTINGS()).eq('user_id', my()).maybeSingle());
+      return { time_zone: '', auto_post_from: null, auto_audience: 'friends', show_online: true, ...(row as unknown as Settings | null) };
     },
     async saveSettings(change) {
-      return ok(await db.from('settings').upsert({ user_id: my(), ...change }).select('time_zone, auto_post_from, auto_audience').single()) as Settings;
+      return ok(await db.from('settings').upsert({ user_id: my(), ...change }).select(await SETTINGS()).single()) as unknown as Settings;
     },
     async streak() {
       return ok(await db.rpc('my_streak')) as Streak;
@@ -257,8 +288,12 @@ export function supabaseApi(url: string, key: string): Api {
         : await db.from('props').delete().eq('post_id', post_id).eq('user_id', my());
       if (r.error?.code !== '23505') ok(r);
     },
+    async proppers(postId) {
+      const rows = ok(await db.from('props').select(`who:profiles(${PROFILE})`).eq('post_id', postId).order('created_at', { ascending: false }).limit(500)) ?? [];
+      return rows.flatMap((r) => (r.who as unknown as Profile | null) ?? []);
+    },
     async comments(postId) {
-      const extra = (await updated()) ? 'parent_id, pinned, ' : '';
+      const extra = `${(await updated()) ? 'parent_id, pinned, ' : ''}${(await has(5)) ? 'fans:comment_likes(user_id), ' : ''}`;
       const rows = ok(
         await db
           .from('comments')
@@ -266,7 +301,9 @@ export function supabaseApi(url: string, key: string): Api {
           .eq('post_id', postId)
           .order('created_at'),
       );
-      return ((rows ?? []) as unknown as Comment[]).map((c) => ({ ...c, parent_id: c.parent_id ?? null, pinned: !!c.pinned }));
+      return ((rows ?? []) as unknown as (Comment & { fans?: { user_id: string }[] })[]).map(({ fans = [], ...c }) => ({
+        ...c, parent_id: c.parent_id ?? null, pinned: !!c.pinned, likes: fans.length, liked: fans.some((f) => f.user_id === uid),
+      }));
     },
     async addComment(post_id, body, parent_id) {
       ok(await db.from('comments').insert({ post_id, user_id: my(), body, ...(parent_id && { parent_id }) }));
@@ -277,13 +314,26 @@ export function supabaseApi(url: string, key: string): Api {
     async deleteComment(id) {
       ok(await db.from('comments').delete().eq('id', id));
     },
+    async likeComment(comment_id, on) {
+      const r = on
+        ? await db.from('comment_likes').insert({ comment_id, user_id: my() })
+        : await db.from('comment_likes').delete().match({ comment_id, user_id: my() });
+      if (r.error?.code !== '23505') ok(r);
+    },
+    async hereNow() {
+      if (await has(5)) ok(await db.rpc('i_am_here'));
+    },
     async setLive(focus) {
       ok(await db.from('live_sessions').delete().eq('user_id', my()));
       if (focus !== null) ok(await db.from('live_sessions').insert({ user_id: my(), workout: await focusText(focus) }));
     },
 
     async chats() {
-      return (await updated()) ? ((ok(await db.rpc('my_chats')) ?? []) as Chat[]) : [];
+      const chats = (await updated()) ? ((ok(await db.rpc('my_chats')) ?? []) as Chat[]) : [];
+      return chats.map((c) => (c.direct ? { ...c, name: c.members.find((m) => m.id !== uid)?.name ?? c.name } : c));
+    },
+    async openDirect(person) {
+      return ok(await db.rpc('open_direct', { person }));
     },
     async createChat(chat_name, people) {
       return ok(await db.rpc('create_chat', { chat_name, people }));
@@ -344,6 +394,10 @@ export function supabaseApi(url: string, key: string): Api {
       const [user_a, user_b] = [my(), id].sort();
       ok(await db.from('friendships').delete().match({ user_a, user_b }));
     },
+    async access() {
+      if (!(await has(5))) return { admin: false, paused: false, invites: { limited: false, left: 0, total: 0, more: 0 } };
+      return ok(await db.rpc('my_access')) as Access;
+    },
     async inviteCode() {
       return ok(await db.from('invites').select('code').eq('user_id', my()).single())!.code;
     },
@@ -386,6 +440,36 @@ export function supabaseApi(url: string, key: string): Api {
     },
     async report(target, reason) {
       ok(await db.from('reports').insert({ reporter: my(), ...target, reason }));
+    },
+
+    admin: {
+      async home() {
+        return ok(await db.rpc('admin_home')) as AdminHome;
+      },
+      async fileUrl(path) {
+        await sign([path]);
+        return links.get(path)?.url ?? '';
+      },
+      async handle(r, what) {
+        // The files go first: once a report is handled, an admin can no longer reach them.
+        if (what !== 'keep' && r.files.length) ok(await media.remove(r.files));
+        ok(await db.rpc('admin_handle', { report: r.id, what }));
+      },
+      async unpause(who) {
+        ok(await db.rpc('admin_unpause', { who }));
+      },
+      async requireInvites(yes) {
+        ok(await db.rpc('admin_require_invites', { yes }));
+      },
+      async addCampaign(c) {
+        ok(await db.rpc('admin_campaign', { new_code: c.code, new_label: c.label, uses: c.uses, days: c.days }));
+      },
+      async stopCampaign(old_code) {
+        ok(await db.rpc('admin_stop_campaign', { old_code }));
+      },
+      async release(how_many) {
+        return ok(await db.rpc('admin_release', { how_many })) as number;
+      },
     },
   };
 }

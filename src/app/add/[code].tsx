@@ -13,7 +13,6 @@ export default function Invite() {
     (async () => {
       if (status !== 'ready') {
         await pendingInvite.save(code);
-        toast('Finish signing up and you are in the crew.');
         router.replace(status === 'setup' ? '/setup' : '/welcome');
         return;
       }

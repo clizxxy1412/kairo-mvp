@@ -6,7 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { APP_NAME } from '@/lib/brand';
 import { queries } from '@/lib/data';
@@ -52,13 +52,15 @@ function Screens() {
       <Stack.Protected guard={status === 'ready'}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="record" options={{ animation: 'slide_from_bottom', gestureEnabled: false }} />
-        <Stack.Screen name="post/[id]" />
+        {/* In a browser the page below stays in view while this one is swiped away. iPhones do that themselves. */}
+        <Stack.Screen name="post/[id]" options={Platform.OS === 'web' ? { presentation: 'transparentModal', contentStyle: { backgroundColor: color.clear } } : { fullScreenGestureEnabled: true }} />
         <Stack.Screen name="day/[date]" />
         <Stack.Screen name="u/[id]" />
         <Stack.Screen name="friends" />
         <Stack.Screen name="chats" />
         <Stack.Screen name="chat/[id]" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="admin" />
         <Stack.Screen name="edit-profile" />
       </Stack.Protected>
       <Stack.Protected guard={status === 'out'}>

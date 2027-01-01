@@ -41,3 +41,11 @@ export function rank<M extends Active>(crew: M[], anyDay: Day, today: Day): Plac
     .sort((a, b) => b.week.done - a.week.done || b.streak - a.streak);
   return rows.map((r) => ({ ...r, place: r.week.done ? rows.findIndex((x) => x.week.done === r.week.done) + 1 : null }));
 }
+
+export type Seen = { day: string; value: number };
+/** The number a streak counter should turn over from, or null to just show it. */
+export function numberToTurn(seen: Seen | null, now: Seen): number | null {
+  if (now.value < 1) return null;
+  if (seen && seen.value < now.value) return seen.value;
+  return seen?.day === now.day ? null : now.value - 1;
+}

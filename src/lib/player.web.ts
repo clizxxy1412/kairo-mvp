@@ -7,7 +7,27 @@ import type { Music } from './types';
 let context: AudioContext | undefined;
 const files = new Map<string, Promise<AudioBuffer>>();
 
-const audio = () => (context ??= new AudioContext());
+const audio = () => {
+  if (!context) {
+    // Without this an iPhone with its ring switch on silent plays nothing at all.
+    const session = (navigator as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = 'playback';
+    context = new AudioContext();
+  }
+  return context;
+};
+
+// A browser lets sound start only while it is handling a tap, and an iPhone stops
+// it again after a call or a trip to another app. So every tap makes sure it runs.
+const wake = () => {
+  if (audio().state !== 'running') audio().resume().catch(() => {});
+};
+for (const e of ['touchend', 'click', 'keydown']) addEventListener(e, wake, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) context?.suspend().catch(() => {});
+  else if (context) wake();
+});
+
 function load(track: string) {
   let file = files.get(track);
   if (!file) {
@@ -27,6 +47,9 @@ function begin(music: Music, output: AudioNode, buffer: AudioBuffer) {
   const gain = audio().createGain();
   source.buffer = buffer;
   source.loop = true;
+  // Goes back to the part that was chosen, not to the start of the track.
+  source.loopStart = music.start % buffer.duration;
+  source.loopEnd = buffer.duration;
   gain.gain.value = music.volume;
   source.connect(gain).connect(output);
   source.start(0, music.start % buffer.duration);
@@ -37,7 +60,7 @@ export function play(music: Music): Playing {
   let on: ReturnType<typeof begin> | null = null;
   let volume = music.volume;
   let stopped = false;
-  audio().resume().catch(() => {});
+  wake();
   load(music.track).then((buffer) => {
     if (!stopped) on = begin({ ...music, volume }, audio().destination, buffer);
   }, (e) => console.warn(e));
