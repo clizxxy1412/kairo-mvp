@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useClip } from '@/lib/data';
+import { useClip, useKnows } from '@/lib/data';
 import { ago, clock, length } from '@/lib/dates';
 import type { Frame } from '@/lib/pack';
 import type { Post } from '@/lib/types';
@@ -14,11 +14,12 @@ import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostShe
 import { useCanShare } from './ShareSheet';
 import { color, space } from './theme';
 import { useFit } from './useFit';
-import { Marks } from './Marks';
+import { Marks, Paid } from './Marks';
 import { MusicLine } from './MusicLine';
 import { setMuted, useMusic, useMuted } from './useMusic';
 
 export function PostView({ post, height, active, near }: { post: Post; height: number; active: boolean; near: boolean }) {
+  const knows = useKnows(post);
   const canShare = useCanShare(post);
   const fit = useFit(height);
   const { bottom } = useSafeAreaInsets();
@@ -75,6 +76,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
 
       <View pointerEvents="box-none" style={[s.info, { bottom: bottom + space.l }]}>
         {post.kind === 'timelapse' && post.duration_s > 0 && <Timer ref={timer} frames={clip.data} total={post.duration_s} />}
+        <Paid post={post} />
         <FocusPill focus={post.workout}>{post.visibility === 'private' && <Icon name="lock" size={16} />}</FocusPill>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
           <Pressable accessibilityRole="link" onPress={() => openPerson(post.user_id)} style={{ flexShrink: 1 }}><T kind="strong" numberOfLines={1}>{post.name}</T></Pressable>
@@ -82,7 +84,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
           <T kind="small" dim>{ago(post.created_at)}</T>
         </View>
         {!!post.caption && <T numberOfLines={3}>{post.caption}</T>}
-        {post.held && <T kind="small">Hidden from friends while we look at reports about it.</T>}
+        {post.held && <T kind="small">Hidden from others while we look at reports about it.</T>}
         {post.music && <MusicLine music={post.music} />}
       </View>
 
@@ -90,8 +92,8 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={{ marginBottom: space.xs }}>
           <Avatar id={post.user_id} person={post} size={48} ring={color.onMedia} />
         </Pressable>
-        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => prop(!post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={() => setSheet('likes')} />
-        <Action icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />
+        <Action icon="props" label={post.propped ? 'Take back props' : 'Give props'} count={post.prop_count} lit={post.propped} onPress={() => prop(!post.propped)} countLabel={`See who gave props, ${post.prop_count}`} onCount={knows ? () => setSheet('likes') : undefined} />
+        {knows && <Action icon="comment" label="Comments" count={post.comment_count} onPress={() => setSheet('comments')} />}
         {canShare && <Action icon="share" label="Share" onPress={() => setSheet('share')} />}
         {post.music && <Action icon={muted ? 'mute' : 'sound'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={() => setMuted(!muted)} />}
         <Action icon="more" label="More" onPress={() => setSheet('menu')} />

@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { withAds } from '@/lib/ads';
-import { useAds, useCrew, useFeed } from '@/lib/data';
+import { useAds, useCrew, useDiscoverShown, useFeed } from '@/lib/data';
 import { AdCard } from '@/ui/AdCard';
 import { invite } from '@/ui/invite';
 import { Button, Empty, Failed, IconButton, Loading } from '@/ui/kit';
@@ -19,6 +19,7 @@ export default function Home() {
   const feed = useFeed();
   const crew = useCrew();
   const [current, setCurrent] = useState<string>();
+  const discover = useDiscoverShown();
   const items = withAds(feed.data?.pages.flat() ?? [], useAds());
   const at = items.findIndex((x) => x.key === current);
   const alone = (crew.data?.length ?? 0) < 2;
@@ -35,7 +36,10 @@ export default function Home() {
         <View style={{ gap: space.l }}>
           <View style={s.bar}>
             <Logo width={116} />
-            <IconButton name="addFriend" label="Add friends" onPress={() => router.push('/friends')} />
+            <View style={{ flexDirection: 'row' }}>
+              {discover && <IconButton name="discover" label="Discover" onPress={() => router.push('/discover')} />}
+              <IconButton name="addFriend" label="Add friends" onPress={() => router.push('/friends')} />
+            </View>
           </View>
           <PeopleRow />
           <TodayCard />

@@ -47,7 +47,7 @@ before(async () => {
 
 test('signed-out visitors get nothing', async () => {
   for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages', 'comment_likes', 'presence']) refused(await anon.from(t).select('*'));
-  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct', 'my_premium', 'marks', 'note', 'feed_ads', 'report_ad', 'record_subscription', 'admin_stats', 'admin_switch', 'admin_gift', 'admin_verify']) refused(await anon.rpc(f));
+  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct', 'my_premium', 'marks', 'note', 'feed_ads', 'report_ad', 'record_subscription', 'admin_stats', 'admin_switch', 'admin_gift', 'admin_verify', 'my_creator', 'apply_creator', 'discover', 'saw_discover', 'hide_creator', 'hidden_creators', 'admin_creators', 'admin_creator']) refused(await anon.rpc(f));
 });
 
 test('usernames are unique and well formed', async () => {
@@ -758,7 +758,7 @@ test('badge, look, verified mark, tracks and repairs follow Premium', async () =
   assert.equal(await left(gil), 1);
 
   assert.ifError((await dan.db.rpc('admin_gift', { who: `@prgil_${tag}`, days: 30 })).error);
-  assert.deepEqual((await marks(hal))[gil.id], { premium: true, verified: false, look: 'gold' });
+  assert.deepEqual((await marks(hal))[gil.id], { premium: true, verified: false, creator: false, look: 'gold' });
   // Someone who is not a friend sees it on the profile only, and never after a block.
   assert.deepEqual(await marks(ian), {});
   assert.ok((await marks(ian, gil))[gil.id].premium);
@@ -779,7 +779,7 @@ test('badge, look, verified mark, tracks and repairs follow Premium', async () =
   // Verified is the team's to give, and has nothing to do with paying.
   refused(await gil.db.rpc('admin_verify', { who: `prgil_${tag}`, yes: true }));
   assert.ifError((await dan.db.rpc('admin_verify', { who: `prgil_${tag}`, yes: true })).error);
-  assert.deepEqual((await marks(hal))[gil.id], { premium: false, verified: true, look: 'plain' });
+  assert.deepEqual((await marks(hal))[gil.id], { premium: false, verified: true, creator: false, look: 'plain' });
   refused(await dan.db.rpc('admin_verify', { who: `nobody_${tag}`, yes: true }));
 });
 
@@ -822,5 +822,128 @@ test('ads: off by default, never in the first week or with Premium, and hidden o
     assert.deepEqual(await ads(kim), []);
   } finally {
     sql(`update private.config set value = 0 where key = 'ads'; delete from private.ads where id = '${ad}'`);
+  }
+});
+
+test('creators: Premium and a yes from the team, then public posts reach Discover and never the friends feed', async () => {
+  const [cre, pal, str, oth] = await Promise.all(['crcre', 'crpal', 'crstr', 'croth'].map((n) => join(n)));
+  // Posts from earlier runs of these tests can be in there too.
+  const discover = async (u: User) => ((await u.db.rpc('discover')).data as string[]).filter((id) => id === row.id);
+  const ask = (u: User, extra = {}) => u.db.rpc('apply_creator', { about: 'Powerlifting and meal prep for beginners', link: 'https://example.com/me', adult: true, ...extra });
+  const decide = (u: User, what: string) => dan.db.rpc('admin_creator', { who: u.id, what });
+  const gift = (name: string, days: number) => dan.db.rpc('admin_gift', { who: `${name}_${tag}`, days });
+  const change = (id: string, to: object, u = cre) => u.db.from('posts').update(to).eq('id', id);
+  const sees = async (u: User, id: string) => (await cards(u)).find((c) => c.id === id);
+  await cre.db.rpc('add_friend', { target: pal.id });
+  await pal.db.rpc('add_friend', { target: cre.id });
+  const { row, error } = await post(cre);
+  assert.ifError(error);
+  assert.ifError((await pal.db.from('comments').insert({ post_id: row.id, user_id: pal.id, body: 'just between us' })).error);
+
+  try {
+    refused(await ask(cre));
+    refused(await cre.db.rpc('admin_switch', { what: 'discover', yes: true }));
+    assert.ifError((await dan.db.rpc('admin_switch', { what: 'discover', yes: true })).error);
+    refused(await ask(cre));
+    await gift('crcre', 30);
+    refused(await ask(cre, { adult: false }));
+    refused(await ask(cre, { about: 'hi' }));
+    refused(await ask(cre, { link: 'javascript:alert(1)' }));
+    assert.ifError((await ask(cre)).error);
+    refused(await change(row.id, { visibility: 'public' }));
+    refused(await cre.db.rpc('admin_creator', { who: cre.id, what: 'approved' }));
+    refused(await cre.db.rpc('admin_creators'));
+    assert.ifError((await decide(cre, 'approved')).error);
+    refused(await decide(cre, 'approved'));
+    assert.equal((await cre.db.rpc('my_creator')).data.status, 'approved');
+
+    // Being a creator makes nothing public by itself.
+    assert.deepEqual(await discover(str), []);
+    assert.equal(await sees(str, row.id), undefined);
+    refused(await change(row.id, { paid: true, partner: 'x'.repeat(41) }));
+    assert.ifError((await change(row.id, { visibility: 'public', paid: true, partner: 'Chalk Co' })).error);
+    refused(await post(oth, { visibility: 'public' }));
+
+    assert.deepEqual(await discover(str), [row.id]);
+    assert.deepEqual(await discover(cre), []);
+    const seen = (await sees(str, row.id))!;
+    assert.deepEqual([seen.paid, seen.partner, seen.comment_count], [true, 'Chalk Co', 0]);
+    assert.ifError((await str.db.storage.from('media').createSignedUrl(row.media_path, 60)).error);
+    // The friends feed asks for posts to friends, and this is not one any more.
+    assert.equal((await pal.db.from('post_cards').select('id').eq('visibility', 'friends')).data!.length, 0);
+
+    // Strangers give props, and only the number shows. Comments stay with friends.
+    assert.ifError((await str.db.from('props').insert({ post_id: row.id, user_id: str.id })).error);
+    assert.ifError((await pal.db.from('props').insert({ post_id: row.id, user_id: pal.id })).error);
+    assert.equal((await sees(oth, row.id))!.prop_count, 2);
+    const givers = async (u: User) => (await u.db.from('props').select('user_id').eq('post_id', row.id)).data!.length;
+    assert.deepEqual([await givers(cre), await givers(oth), await givers(str), await givers(pal)], [2, 0, 1, 1]);
+    assert.deepEqual((await cre.db.from('notifications').select('actor_id').eq('type', 'prop')).data, [{ actor_id: pal.id }]);
+    refused(await str.db.from('comments').insert({ post_id: row.id, user_id: str.id, body: 'hello' }));
+    assert.equal((await str.db.from('comments').select('id').eq('post_id', row.id)).data!.length, 0);
+    assert.equal((await pal.db.from('comments').select('id').eq('post_id', row.id)).data!.length, 1);
+
+    // Hide the creator, turn Discover off, block.
+    await str.db.rpc('hide_creator', { who: cre.id, yes: true });
+    assert.deepEqual(await discover(str), []);
+    assert.deepEqual((await str.db.rpc('hidden_creators')).data.map((p: { id: string }) => p.id), [cre.id]);
+    await str.db.rpc('hide_creator', { who: cre.id, yes: false });
+    await str.db.from('settings').upsert({ user_id: str.id, show_discover: false });
+    assert.deepEqual(await discover(str), []);
+    await str.db.from('settings').update({ show_discover: true }).eq('user_id', str.id);
+    assert.deepEqual(await discover(str), [row.id]);
+    await cre.db.from('blocks').insert({ blocker: cre.id, blocked: oth.id });
+    assert.deepEqual(await discover(oth), []);
+    assert.equal(await sees(oth, row.id), undefined);
+
+    // With the switch off it is back to friends only, at once.
+    await dan.db.rpc('admin_switch', { what: 'discover', yes: false });
+    assert.equal(await sees(str, row.id), undefined);
+    refused(await str.db.storage.from('media').createSignedUrl(row.media_path, 60));
+    assert.ok(await sees(pal, row.id));
+    await dan.db.rpc('admin_switch', { what: 'discover', yes: true });
+
+    // Without Premium nothing new goes public. Removed by the team, nothing is.
+    await gift('crcre', 0);
+    assert.ok(await sees(str, row.id));
+    assert.ifError((await change(row.id, { visibility: 'friends' })).error);
+    refused(await change(row.id, { visibility: 'public' }));
+    await gift('crcre', 30);
+    assert.ifError((await change(row.id, { visibility: 'public' })).error);
+    assert.ifError((await decide(cre, 'removed')).error);
+    assert.equal(await sees(str, row.id), undefined);
+    refused(await ask(cre));
+  } finally {
+    sql("update private.config set value = 0 where key = 'discover'");
+  }
+});
+
+test('Discover puts new, liked and related posts first, and spreads creators out', async () => {
+  const [one, two, eye] = await Promise.all(['dione', 'ditwo', 'dieye'].map((n) => join(n)));
+  try {
+    sql(`update private.config set value = 1 where key = 'discover';
+      insert into private.creators (user_id, about, status) select id, 'lifting heavy things', 'approved' from public.profiles where id in ('${one.id}', '${two.id}');
+      insert into private.subscriptions (id, user_id, store, product, status, expires_at, told_at) select 'gift:' || id, id, 'gift', 'gift', 'active', now() + interval '1 day', now() from public.profiles where id in ('${one.id}', '${two.id}')`);
+    const make = async (u: User, workout: string) => {
+      const r = await post(u, { visibility: 'public', workout });
+      assert.ifError(r.error);
+      return r.row.id;
+    };
+    const order = async (...ids: string[]) => ((await eye.db.rpc('discover')).data as string[]).filter((id) => ids.includes(id)).map((id) => ids.indexOf(id));
+    const [a, b, c] = [await make(one, 'Arms'), await make(one, 'Arms'), await make(two, 'Arms')];
+    sql(`update public.posts set created_at = now() - interval '1 hour' where id in ('${a}', '${b}', '${c}')`);
+    // Not three in a row from whoever posts most.
+    assert.equal((await order(a, b, c))[2] === 2, false);
+    // Your own focus words bring related posts up.
+    await post(eye, { workout: 'Deadlift day', visibility: 'private' });
+    const d = await make(two, 'Deadlift');
+    assert.equal((await order(a, b, c, d))[0], 3);
+    // Seen ones sink, and so do old ones.
+    await eye.db.rpc('saw_discover', { post: d });
+    assert.notEqual((await order(a, b, c, d))[0], 3);
+    sql(`update public.posts set created_at = now() - interval '61 days' where id = '${a}'`);
+    assert.ok(!(await order(a, b, c, d)).includes(0));
+  } finally {
+    sql("update private.config set value = 0 where key = 'discover'");
   }
 });

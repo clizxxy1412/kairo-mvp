@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { INVITE_PROBLEM } from './invite';
-import { LIBRARY_PAGE, PAGE, type Access, type Ad, type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type InviteCheck, type Mark, type Member, type Message, type Notice, type Post, type Premium, type Profile, type PurchaseResult, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
+import { LIBRARY_PAGE, PAGE, type Access, type Ad, type AdminCreators, type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type Creator, type InviteCheck, type Mark, type Member, type Message, type Notice, type Post, type Premium, type Profile, type PurchaseResult, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -69,7 +69,7 @@ export function supabaseApi(url: string, key: string): Api {
   }
 
   const updated = () => has(1);
-  const SETTINGS = async () => `time_zone, auto_post_from, auto_audience${(await has(5)) ? ', show_online' : ''}${(await has(7)) ? ', show_badge, look' : ''}`;
+  const SETTINGS = async () => `time_zone, auto_post_from, auto_audience${(await has(5)) ? ', show_online' : ''}${(await has(7)) ? ', show_badge, look' : ''}${(await has(8)) ? ', show_discover' : ''}`;
   /** For calls people make before signing in, which the database may not have yet. */
   async function early<T>(call: PromiseLike<{ data: unknown; error: Failure | null }>, missing: T): Promise<T> {
     const r = await call;
@@ -206,6 +206,28 @@ export function supabaseApi(url: string, key: string): Api {
     hasSocial: () => has(5),
     hasDirect: () => has(6),
     hasPremium: () => has(7),
+    hasCreators: () => has(8),
+    async creator() {
+      return (await has(8)) ? (ok(await db.rpc('my_creator')) as Creator) : { on: false, status: 'none' };
+    },
+    async askCreator(about, link, adult) {
+      ok(await db.rpc('apply_creator', { about, link, adult }));
+    },
+    async discover() {
+      const ids = ok(await db.rpc('discover')) as string[];
+      if (!ids.length) return [];
+      const found = await withLinks(ok(await cards().in('id', ids)) ?? []);
+      return ids.flatMap((id) => found.find((p) => p.id === id) ?? []);
+    },
+    sawDiscover(post) {
+      db.rpc('saw_discover', { post }).then(() => {}, () => {});
+    },
+    async hideCreator(who, yes) {
+      ok(await db.rpc('hide_creator', { who, yes }));
+    },
+    async hiddenCreators() {
+      return ok(await db.rpc('hidden_creators')) as Profile[];
+    },
     async premium() {
       return (await has(7)) ? (ok(await db.rpc('my_premium')) as Premium) : { on: false, active: false };
     },
@@ -273,13 +295,17 @@ export function supabaseApi(url: string, key: string): Api {
       return (await withLinks(ok(await cards().eq('user_id', my()).eq('local_date', day).eq('daily', true)) ?? []))[0] ?? null;
     },
     async postDaily(d) {
+      // Nobody may see a paid post without its label, not even for a moment. A day that is
+      // already posted gets the label first; a new one stays private until it has it.
+      if (d.before && d.deal) ok(await db.from('posts').update(d.deal).eq('id', d.before.id));
+      const label = !d.before && !!d.deal?.paid;
       const id = uuid();
       const files = [`${my()}/${id}.ktl`, `${my()}/${id}.jpg`];
       await upOnce(files[0], d.media, 'application/octet-stream');
       await upOnce(files[1], d.cover, 'image/jpeg');
       const r = await db.rpc('post_daily', {
         day: d.day, media: files[0], cover: files[1], use_clips: d.use, skip_clips: d.skip, words: d.caption, focus: d.focus,
-        seconds: Math.round(d.duration_s), audience: d.visibility, sound: d.music, seen: d.before?.media_path ?? null,
+        seconds: Math.round(d.duration_s), audience: label ? 'private' : d.visibility, sound: d.music, seen: d.before?.media_path ?? null,
       });
       if (r.error) {
         // With no answer the post may have been saved, so only clear up after a refusal.
@@ -288,6 +314,10 @@ export function supabaseApi(url: string, key: string): Api {
       }
       const unused = r.data.posted ? (d.before ? [d.before.media_path, d.before.cover_path] : []) : files;
       if (unused.length) await media.remove(unused);
+      if (label && r.data.posted) {
+        const shown = await db.from('posts').update({ ...d.deal, visibility: d.visibility }).eq('id', r.data.id);
+        if (shown.error) throw new Error(`The video is saved, but only you can see it. ${explain(shown.error).message}`);
+      }
       return r.data.posted;
     },
     async settings() {
@@ -504,6 +534,12 @@ export function supabaseApi(url: string, key: string): Api {
       },
       async turn(what, yes) {
         ok(await db.rpc('admin_switch', { what, yes }));
+      },
+      async creators() {
+        return ok(await db.rpc('admin_creators')) as AdminCreators;
+      },
+      async decideCreator(who, what) {
+        ok(await db.rpc('admin_creator', { who, what }));
       },
       async gift(who, days) {
         ok(await db.rpc('admin_gift', { who, days }));

@@ -4,10 +4,11 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { refresh, useHasPremium } from '@/lib/data';
+import { refresh, useHasCreators, useHasPremium } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { unpack } from '@/lib/pack';
 import type { Report } from '@/lib/types';
+import { AdminCreators } from '@/ui/AdminCreators';
 import { AdminPremium } from '@/ui/AdminPremium';
 import { Flipbook } from '@/ui/Flipbook';
 import { Avatar, Button, Failed, Field, Header, Icon, IconButton, Loading, OnMedia, Row, Sheet, T, Tag } from '@/ui/kit';
@@ -28,6 +29,7 @@ export default function Admin() {
   const [uses, setUses] = useState('50');
   const [days, setDays] = useState('30');
   const [count, setCount] = useState('10');
+  const hasCreators = useHasCreators();
   const hasPremium = useHasPremium();
   const close = () => {
     setSheet(null);
@@ -84,6 +86,7 @@ export default function Admin() {
             <Row key={p} icon="block" title={`@${p}`} note="Can look, but not post, comment or chat" right={<Button small kind="quiet" title="Undo" onPress={() => attempt(() => api.admin.unpause(p), `@${p} can post again.`, again)} />} />
           ))}
 
+          {hasCreators && <AdminCreators />}
           {hasPremium && <AdminPremium />}
         </ScrollView>
       )}

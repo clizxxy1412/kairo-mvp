@@ -1,7 +1,7 @@
 // The same API as supabase.ts, on made-up people kept in memory. Used when no
 // Supabase keys are set, to click through the app without any setup.
 import { addDays, mondayOf, today, weekday } from './dates';
-import { type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type Member, type Message, type Notice, type Post, type Premium, type Profile, type Relation, type Settings } from './types';
+import { type AdminCreators, type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type Creator, type Member, type Message, type Notice, type Post, type Premium, type Profile, type Relation, type Settings } from './types';
 import { longestOf, streakOf } from './stats';
 import { uuid } from './uuid';
 
@@ -17,6 +17,8 @@ export function demoApi(): Api {
     person('tyler_r', 'Tyler Reyes', 'Month two. Still here.'),
     person('andre_k', 'Andre Kim'),
     person('sam_ortiz', 'Sam Ortiz', 'Morning crew'),
+    person('nina_lifts', 'Nina Park', 'Powerlifting for people who sit all day'),
+    person('coach_cole', 'Cole Bennett', 'Coach. Simple programs, done well.'),
   ];
   let mine: Profile | null = null;
   const start = addDays(mondayOf(now), -35);
@@ -57,8 +59,23 @@ export function demoApi(): Api {
     ...[['Push', 'press', 'New bar, same weight'], ['Legs', 'squat', 'Back to it'], ['Pull', 'deadlift', ''], ['Upper', 'press', 'Short one today'], ['Squats', 'squat', 'Fives'], ['Full body', 'deadlift', 'Last one of the week']]
       .map(([focus, clip, words], i) => ({ ...post(`q${i}`, people[i % 3], focus, clip, words, 40 + 7 * i, 30 + 20 * i, i % 4), local_date: addDays(now, -2 - i) })),
   ];
+  posts.push(
+    { ...post('d1', people[5], 'Deadlift', 'deadlift', 'Three cues that fixed my setup: feet, lats, breath', 52, 5, 48), visibility: 'public' },
+    { ...post('d2', people[6], 'Press', 'press', 'The warmup I give everyone on day one', 35, 12, 31), visibility: 'public', paid: true, partner: 'Example Chalk Co' },
+    { ...post('d3', people[5], 'Squats', 'squat', 'Light day. Slow on the way down', 44, 30, 22), visibility: 'public' },
+  );
+  let hidden: string[] = [];
+  let creator: Creator['status'] = 'none';
+  const creators: AdminCreators = {
+    on: true, visitors_week: 4, public_posts: 3,
+    creators: [
+      { status: 'pending', about: 'I coach beginners and post one short lesson a week.', link: 'https://example.com/andre', asked_at: hoursAgo(20), premium: true, person: people[3] },
+      { status: 'approved', about: people[5].bio, link: '', asked_at: hoursAgo(300), premium: true, person: people[5] },
+      { status: 'approved', about: people[6].bio, link: '', asked_at: hoursAgo(400), premium: false, person: people[6] },
+    ],
+  };
   let clips: (Clip & { url: string })[] = [];
-  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends', show_online: true, show_badge: true, look: 'plain' };
+  let settings: Settings = { time_zone: 'UTC', auto_post_from: null, auto_audience: 'friends', show_online: true, show_badge: true, look: 'plain', show_discover: true };
   let premium: Premium = { on: true, active: false };
   let ads = [{ id: 'ad1', sponsor: 'Example Chalk Co', title: 'Chalk that stays on your hands', body: 'A made-up ad, to show what one looks like.', link: 'https://example.com' }];
   let comments: Comment[] = [
@@ -170,6 +187,18 @@ export function demoApi(): Api {
     hasSocial: async () => true,
     hasDirect: async () => true,
     hasPremium: async () => true,
+    hasCreators: async () => true,
+    creator: async () => ({ on: creators.on, status: creator, again_at: creator === 'declined' ? hoursAgo(-24 * 30) : null }),
+    async askCreator(about, link) {
+      creator = 'pending';
+      creators.creators.unshift({ status: 'pending', about, link, asked_at: new Date().toISOString(), premium: premium.active, person: need().mine });
+    },
+    discover: async () => view(posts.filter((p) => creators.on && settings.show_discover && p.visibility === 'public' && p.user_id !== ME && !hidden.includes(p.user_id))),
+    sawDiscover() {},
+    async hideCreator(id, yes) {
+      hidden = yes ? [...hidden, id] : hidden.filter((x) => x !== id);
+    },
+    hiddenCreators: async () => people.filter((p) => hidden.includes(p.id)),
     premium: async () => ({ ...premium }),
     async savePurchase(store, product) {
       premium = { on: premium.on, active: true, store, product, status: 'active', trial: true, expires_at: hoursAgo(-24 * 7) };
@@ -177,7 +206,8 @@ export function demoApi(): Api {
     },
     marks: async () => ({
       marcus_lifts: { premium: true, verified: true, look: 'ink' }, deon_w: { premium: true, verified: false, look: 'sand' },
-      ...(premium.active && { [ME]: { premium: !!settings.show_badge, verified: false, look: settings.look ?? 'plain' } }),
+      ...Object.fromEntries(creators.creators.filter((c) => creators.on && c.status === 'approved').map((c) => [c.person.id, { premium: c.premium, verified: false, look: 'plain' as const, creator: true }])),
+      ...(premium.active && { [ME]: { creator: creators.on && creator === 'approved', premium: !!settings.show_badge, verified: false, look: settings.look ?? 'plain' } }),
     }),
     note() {},
     feedAds: async () => (stats.ads && !premium.active ? [...ads] : []),
@@ -209,7 +239,7 @@ export function demoApi(): Api {
       const old = posts.find((x) => x.user_id === ME && x.daily && x.local_date === d.day);
       if ((old?.media_path ?? null) !== (d.before?.media_path ?? null)) return false;
       const id = uuid();
-      const now = { media_path: `${id}.ktl`, cover_path: `${id}.jpg`, mediaUrl: show(d.media, 'application/octet-stream'), coverUrl: show(d.cover, 'image/jpeg'), workout: d.focus, caption: d.caption, duration_s: d.duration_s, visibility: d.visibility, music: d.music };
+      const now = { media_path: `${id}.ktl`, cover_path: `${id}.jpg`, mediaUrl: show(d.media, 'application/octet-stream'), coverUrl: show(d.cover, 'image/jpeg'), workout: d.focus, caption: d.caption, duration_s: d.duration_s, visibility: d.visibility, music: d.music, ...d.deal };
       if (old) posts = posts.map((x) => (x === old ? { ...x, ...now } : x));
       else posts.push({ id, user_id: ME, kind: 'timelapse', local_date: d.day, created_at: new Date().toISOString(), username: p.username, name: p.name, avatar_path: p.avatar_path, prop_count: 0, comment_count: 0, propped: false, daily: true, ...now });
       clips = clips.map((c) => ({ ...c, state: d.use.includes(c.id) ? 'posted' : d.skip.includes(c.id) ? 'left_out' : c.state, place: d.use.includes(c.id) ? d.use.indexOf(c.id) + 1 : null }));
@@ -372,8 +402,14 @@ export function demoApi(): Api {
       },
       stats: async () => structuredClone(stats),
       async turn(what, on) {
-        stats[what] = on;
+        if (what === 'discover') creators.on = on;
+        else stats[what] = on;
         if (what === 'premium') premium.on = on;
+      },
+      creators: async () => structuredClone(creators),
+      async decideCreator(id, what) {
+        creators.creators = creators.creators.flatMap((c) => (c.person.id !== id ? c : what === 'approved' ? { ...c, status: what } : []));
+        if (id === ME) creator = what;
       },
       // The demo gives it to you, whoever is typed in.
       async gift(_who, days) {

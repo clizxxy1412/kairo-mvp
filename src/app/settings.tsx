@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { queries, refresh, useAccess, useHasPremium, useHasSocial, usePremium, useSettings } from '@/lib/data';
+import { queries, refresh, useAccess, useCreator, useHasPremium, useHasSocial, usePremium, useSettings } from '@/lib/data';
 import { today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { Button, Field, Header, IconButton, Row, Sheet, T } from '@/ui/kit';
@@ -19,10 +19,12 @@ export default function Settings() {
   const access = useAccess();
   const premium = usePremium();
   const hasPremium = useHasPremium();
-  const [sheet, setSheet] = useState<'password' | 'blocked' | 'delete' | null>(null);
+  const creator = useCreator();
+  const [sheet, setSheet] = useState<'password' | 'blocked' | 'hidden' | 'delete' | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const blocked = useQuery({ queryKey: ['blocked'], queryFn: api.blocked, enabled: sheet === 'blocked' });
+  const hidden = useQuery({ queryKey: ['hiddenCreators'], queryFn: api.hiddenCreators, enabled: sheet === 'hidden' });
   const open = (s: typeof sheet) => {
     setText('');
     setSheet(s);
@@ -37,6 +39,11 @@ export default function Settings() {
       queries.setQueryData(['settings'], await api.saveSettings({ show_online: on }));
       if (on) await api.hereNow();
     }, on ? 'Your friends can see when you are online.' : 'Nobody can see when you are online.');
+  const discover = (on: boolean) =>
+    attempt(async () => {
+      queries.setQueryData(['settings'], await api.saveSettings({ show_discover: on }));
+      queries.removeQueries({ queryKey: ['posts', 'discover'] });
+    }, on ? 'Discover is at the top of Home.' : 'Discover is gone from Home.');
   const act = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
     await attempt(work, done, () => setSheet(null));
@@ -60,6 +67,14 @@ export default function Settings() {
           <Row icon="crew" title="Show when I am online" note={settings.show_online ? 'Only your friends can see it' : 'Off. Nobody can see it'}
             right={<Switch accessibilityLabel="Show when I am online" value={settings.show_online} onValueChange={online} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
         )}
+        {settings && creator?.on && (
+          <>
+            <Row icon="discover" title="Show Discover" note={settings.show_discover !== false ? 'Public posts from creators, apart from your friends\' feed' : 'Off. You only see your friends'}
+              right={<Switch accessibilityLabel="Show Discover" value={settings.show_discover !== false} onValueChange={discover} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
+            {settings.show_discover !== false && <Row icon="hide" title="Hidden creators" onPress={() => open('hidden')} />}
+            <Row icon="ad" title="Creator account" note={{ none: 'Post to Discover, for people who teach or coach', pending: 'The team is looking at your request', approved: 'You can post to Discover', declined: 'Not this time', removed: 'Closed by the team' }[creator.status]} onPress={() => router.push('/creator')} />
+          </>
+        )}
         {access?.admin && <Row icon="shield" title="Admin" note="Reports, invites and the waitlist" onPress={() => router.push('/admin')} />}
         <Row icon="block" title="Blocked people" onPress={() => open('blocked')} />
         <Row icon="lock" title="Change password" onPress={() => open('password')} />
@@ -80,6 +95,12 @@ export default function Settings() {
           <Row key={p.id} title={p.name} note={`@${p.username}`} right={<Button small kind="quiet" title="Unblock" onPress={() => attempt(() => api.unblock(p.id), `${p.name} is unblocked.`, () => refresh('blocked', 'person'))} />} />
         ))}
         {!blocked.data?.length && <T style={{ padding: space.l }}>{blocked.isPending ? 'Loading' : 'You have not blocked anyone.'}</T>}
+      </Sheet>
+      <Sheet open={sheet === 'hidden'} onClose={() => setSheet(null)} title="Hidden creators">
+        {hidden.data?.map((p) => (
+          <Row key={p.id} title={p.name} note={`@${p.username}`} right={<Button small kind="quiet" title="Show again" onPress={() => attempt(() => api.hideCreator(p.id, false), `${p.name} can show up in Discover again.`, () => refresh('hiddenCreators', 'posts'))} />} />
+        ))}
+        {!hidden.data?.length && <T style={{ padding: space.l }}>{hidden.isPending ? 'Loading' : hidden.error ? hidden.error.message : 'You have not hidden anyone. Use the three dots on a post in Discover.'}</T>}
       </Sheet>
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title="Delete your account?">
         <View style={{ padding: space.l, gap: space.m }}>

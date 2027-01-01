@@ -71,6 +71,9 @@ This repository is public. The Supabase address and publishable key in it are me
 - **The Premium badge** only says someone pays. The verified tick is separate, given by hand in Settings > Admin.
 - **Usage counts** (`private.events`): one row per person, day and kind of event, from a fixed list of words. Never add anything a person typed or filmed.
 - **Ads**: off. One after every 8 posts (`src/lib/ads.ts`), never with Premium or in the first 7 days. Ads are rows in `private.ads`, whose kinds leave out diet pills and weight loss on purpose.
+- **Creators and Discover** (`supabase/migrations/20270102020000_creators_discover.sql`): off until an admin turns on Discover. Premium members ask in Settings > Creator account, and an admin says yes or no. Only then can they set a post to `public`. The "see posts" rule is what keeps everything else with friends, and turning Discover off takes public posts away from strangers at once. Public posts are never in the friends feed. Strangers can give props but not comment.
+- **The order in Discover** is one query, `discover()`: how new, props per person who saw it, words in common with your own focus, and a small plus for Premium. Nothing about bodies, ever.
+- **Paid partnership** (`posts.paid` and `partner`) shows wherever the post does. `postDaily` keeps a new post private until the label is on it.
 - Files ending in `.web.ts(x)` are the browser version of the file next to them.
 
 ## Not done yet

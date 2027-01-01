@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { billing } from '@/lib/billing';
 import { APP_NAME } from '@/lib/brand';
-import { refresh, usePremium } from '@/lib/data';
+import { refresh, useCreator, usePremium } from '@/lib/data';
 import { dateOf } from '@/lib/dates';
 import { long, termsOf, type Plan } from '@/lib/plans';
 import { useMe } from '@/lib/session';
@@ -22,6 +22,7 @@ const PERKS: { icon: IconName; title: string; body: string; from: Where[] }[] = 
   { icon: 'repair', title: 'Three streak repairs a month', body: 'Everyone gets one. Premium makes it three.', from: ['repair'] },
   { icon: 'film', title: 'Your whole clip library', body: 'Go back to every clip you filmed, not only the last 30 days.', from: ['library'] },
   { icon: 'look', title: 'A profile with your look', body: 'Pick the color at the top of your profile.', from: ['look'] },
+  { icon: 'discover', title: 'A creator account', body: 'If you teach or coach, ask the team for one and post to Discover.', from: ['creator'] },
   { icon: 'crown', title: 'The gold Premium badge', body: 'Next to your name, if you want it there.', from: ['badge'] },
 ];
 
@@ -31,7 +32,8 @@ export default function PremiumPage() {
   const premium = usePremium();
   const { bottom } = useSafeAreaInsets();
   // What they were reaching for comes first.
-  const perks = [...PERKS].sort((a, b) => Number(b.from.includes(from!)) - Number(a.from.includes(from!)));
+  const creators = useCreator()?.on;
+  const perks = PERKS.filter((p) => creators || p.icon !== 'discover').sort((a, b) => Number(b.from.includes(from!)) - Number(a.from.includes(from!)));
 
   return (
     <>

@@ -13,6 +13,7 @@ import type { Message } from '@/lib/types';
 import { Composer } from '@/ui/Comments';
 import { titleOf } from '@/ui/PostSheets';
 import { Avatar, Button, Empty, Failed, FocusPill, Header, Icon, IconButton, Loading, Row, Shade, Sheet, T, toast } from '@/ui/kit';
+import { Paid } from '@/ui/Marks';
 import { goBack, openPerson } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
 import { attempt, ReportReasons } from '@/ui/PostMenu';
@@ -183,6 +184,7 @@ function Bubble({ message: m, mine, first, onHold }: { message: Message; mine: b
             <View style={s.play}><Icon name="play" size={40} tint={color.onMedia} /></View>
             <View style={{ padding: space.s, gap: space.xs }}>
               <T kind="strong" numberOfLines={1} tint={color.onMedia}>{m.post.name}</T>
+              <Paid short post={m.post} />
               <FocusPill small focus={m.post.workout} />
             </View>
           </Pressable>
