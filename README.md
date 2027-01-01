@@ -56,6 +56,10 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Weekly splits** left the app in version 2. The `splits` table and `save_split` stay in the database so nobody's history is lost.
 - **Focus**: `posts.workout` holds the optional answer to "What's your focus?".
 - **Group chats**: anyone in a chat can add their own friends. Sharing a workout never widens who can open it.
+- **Direct messages** are chats with a `direct_key`, so two people never have more than one. Only friends can write, nobody can be added, and the chat goes when either account does.
+- **Text on a clip** and how long a photo shows are columns on `clips`. Posting writes them into the header of the day's file (`src/lib/pack.ts`), so the pictures are never changed. `ClipText.tsx` draws the text in the app and `exportClip.web.ts` draws it into a saved video, both from `src/ui/say.ts`.
+- **Opening** (`src/ui/Launch.tsx`): in a browser the plate starts falling from `public/index.html` before the code has loaded, so the sizes in both have to match.
+- **Swiping right** to leave a screen (`src/ui/SwipeBack.tsx`) is for the browser and Android. iPhones do it themselves in the native app.
 - **New database features** stay hidden in the app until `schema_version()` in the database says they are there, so the site can go live first.
 - **Admins**: in Supabase > SQL Editor run `select private.make_admin('username');`. That person then has Settings > Admin, with reports, the invite switch, club codes and the waitlist. The database checks every one of those calls.
 - **Invites** (`supabase/migrations/20261231040000_social_invites_safety.sql`): off until an admin turns them on. A check on new accounts in the database enforces them, so no app or script can skip it. Limits live in `private.config`. The app sends no emails, so whoever lets people in from the waitlist emails them.

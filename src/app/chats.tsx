@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { api } from '@/lib/api';
-import { refresh, useChats } from '@/lib/data';
+import { refresh, useChats, useCrew, useHasDirect } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Chat } from '@/lib/types';
@@ -19,11 +19,16 @@ export default function Chats() {
   const [name, setName] = useState('');
   const [people, setPeople] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const crew = useCrew().data ?? [];
+  // One person is a direct message, more is a group with a name.
+  const direct = useHasDirect();
+  const one = direct && people.length === 1;
+  const named = !direct || people.length > 1;
 
   const start = async () => {
     setBusy(true);
     try {
-      const id = await api.createChat(name.trim(), people);
+      const id = await (one ? api.openDirect(people[0]) : api.createChat(name.trim(), people));
       refresh('chats');
       setOpen(false);
       setName('');
@@ -36,16 +41,18 @@ export default function Chats() {
   };
   const preview = (c: Chat) => {
     if (!c.last) return 'No messages yet';
+    const text = c.last.body || 'shared a workout';
+    if (c.direct && c.last.user_id !== me.id) return text;
     const who = c.last.user_id === me.id ? 'You' : (c.members.find((m) => m.id === c.last!.user_id)?.name ?? 'Someone');
-    return `${who}: ${c.last.body || 'shared a workout'}`;
+    return `${who}: ${text}`;
   };
 
   return (
     <>
-      <Header title="Chats" left={<IconButton name="back" label="Back" onPress={goBack} />} right={<IconButton name="plus" label="New chat" onPress={() => setOpen(true)} />} />
+      <Header title="Messages" left={<IconButton name="back" label="Back" onPress={goBack} />} right={<IconButton name="plus" label="New message" onPress={() => setOpen(true)} />} />
       {isPending ? <Loading /> : error && !data ? <Failed error={error} retry={refetch} /> : !data?.length ? (
-        <Empty title="No chats yet" body="Get your crew in one place to talk and share workouts.">
-          <Button title="Start a chat" icon="chat" onPress={() => setOpen(true)} />
+        <Empty title="No messages yet" body={direct ? 'Message a friend, or get your crew in one group.' : 'Get your crew in one place to talk and share workouts.'}>
+          <Button title={direct ? 'New message' : 'Start a chat'} icon="chat" onPress={() => setOpen(true)} />
         </Empty>
       ) : (
         <ScrollView>
@@ -64,11 +71,12 @@ export default function Chats() {
           ))}
         </ScrollView>
       )}
-      <Sheet open={open} onClose={() => setOpen(false)} title="New chat">
+      <Sheet open={open} onClose={() => setOpen(false)} title={direct ? 'New message' : 'New chat'}>
         <View style={{ padding: space.l, gap: space.l }}>
-          <Field label="Chat name" value={name} onChangeText={setName} maxLength={40} placeholder="Morning crew" />
+          {direct && <T kind="small">Pick one friend for a direct message, or more for a group.</T>}
+          {named && <Field label={direct ? 'Group name' : 'Chat name'} value={name} onChangeText={setName} maxLength={40} placeholder="Morning crew" />}
           <PeoplePicker picked={people} onChange={setPeople} />
-          <Button title="Start chat" busy={busy} disabled={!name.trim() || !people.length} onPress={start} />
+          <Button title={one ? `Message ${crew.find((m) => m.profile.id === people[0])?.profile.name ?? 'friend'}` : named && direct ? 'Start group' : direct ? 'Start' : 'Start chat'} busy={busy} disabled={!people.length || (named && !name.trim())} onPress={start} />
         </View>
       </Sheet>
     </>

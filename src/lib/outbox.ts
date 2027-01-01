@@ -4,7 +4,7 @@
 import { api } from './api';
 import { queries, refresh } from './data';
 import { store } from './store';
-import type { NewClip } from './types';
+import type { ClipLook, NewClip } from './types';
 
 export type Waiting = NewClip & { user_id: string };
 
@@ -84,10 +84,10 @@ export async function drop(id: string) {
 }
 
 /** Returns false when the clip has already been uploaded. */
-export async function editWaiting(id: string, focus: string): Promise<boolean> {
+export async function editWaiting(id: string, change: { focus: string } | ClipLook): Promise<boolean> {
   const clip = list?.find((c) => c.id === id);
   if (!clip) return false;
-  const next = { ...clip, focus };
+  const next = { ...clip, ...change };
   list = list!.map((c) => (c.id === id ? next : c));
   await store.put(next).catch(() => {});
   publish();

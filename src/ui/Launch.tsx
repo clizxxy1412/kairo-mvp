@@ -1,63 +1,102 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
-import { DISC, Logo, LOGO, Mark } from './Logo';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { setLaunched } from './launched';
+import { DISC, Logo, LOGO, Mark, Part } from './Logo';
 import { color, motion } from './theme';
 
-// The same size as the picture public/index.html and the phone's splash screen show first.
-const MARK = 100;
-const WIDTH = 224;
+// public/index.html shows the plate dropping in while the code is still loading.
+// WIDTH, EDGE, STAGE and the starting angle have to match what is there.
+const WIDTH = 280;
+const STAGE = 480;
+const EDGE = 16;
 const native = Platform.OS !== 'web';
 
-// Where the plate sits inside the logo, measured from the logo's centre.
 const k = WIDTH / LOGO.width;
-const HOME = { x: (DISC.x - LOGO.width / 2) * k, y: (DISC.y - LOGO.height / 2) * k, scale: (DISC.r * 2 * k) / MARK };
+const HEIGHT = LOGO.height * k;
+const R = DISC.r * k;
+const DROP = 340;
+const ROLL = 560;
+/** How far behind the plate each letter starts. They catch up as it stops. */
+const LAG = { r: 44, e: 22 };
 
 /**
- * The plate and fork shrinks into the "p" while the rest of the logo appears,
- * about a second in all. The app loads underneath, and once it is ready this
- * only finishes the move and gets out of the way. It mounts once per cold start,
- * so coming back from the background never shows it.
+ * The opening. The plate drops in on the far left and rolls to the middle with
+ * r, e and p behind it. It stops as the bowl of the "p", and "eat" fades in next
+ * to it. The app loads underneath and is never held up for longer than that. It
+ * mounts once per cold start, so coming back from the background never shows it.
  */
 export function Launch({ ready }: { ready: boolean }) {
-  const move = useRef(new Animated.Value(0)).current;
-  const words = useRef(new Animated.Value(0)).current;
+  const { width, height } = useWindowDimensions();
+  const drop = useRef(new Animated.Value(native ? 0 : 1)).current;
+  const roll = useRef(new Animated.Value(0)).current;
+  const eat = useRef(new Animated.Value(0)).current;
   const cover = useRef(new Animated.Value(1)).current;
-  const [reduce, setReduce] = useState(false);
+  const [plan, setPlan] = useState<'wait' | 'roll' | 'fade'>('wait');
   const [moved, setMoved] = useState(false);
   const [gone, setGone] = useState(false);
 
   useEffect(() => {
-    if (!native) document.getElementById('opening')?.remove();
-    const to = (value: Animated.Value, duration: number, delay = 0) =>
-      Animated.timing(value, { toValue: 1, duration, delay, easing: Easing.inOut(Easing.cubic), useNativeDriver: native });
-    AccessibilityInfo.isReduceMotionEnabled().catch(() => false).then((still) => {
-      setReduce(still);
-      const steps = still ? [to(words, motion.slow, motion.quick)] : [to(move, 480, motion.quick), to(words, motion.slow, motion.quick + 260)];
-      Animated.parallel(steps).start(() => setMoved(true));
-    });
+    const first = native ? null : document.getElementById('opening');
+    const to = (value: Animated.Value, duration: number, easing = Easing.inOut(Easing.quad), delay = 0) =>
+      Animated.timing(value, { toValue: 1, duration, delay, easing, useNativeDriver: native });
+    (async () => {
+      const still = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
+      if (still) {
+        first?.remove();
+        setPlan('fade');
+        return to(eat, motion.slow).start(() => setMoved(true));
+      }
+      // Let the drop that is already on the page land before rolling on from there.
+      await Promise.all(first?.getAnimations().map((a) => a.finished.catch(() => {})) ?? []);
+      setPlan('roll');
+      requestAnimationFrame(() => first?.remove());
+      Animated.sequence([
+        ...(native ? [to(drop, DROP, Easing.bounce)] : []),
+        Animated.parallel([to(roll, ROLL), to(eat, motion.slow, Easing.linear, ROLL - 60)]),
+      ]).start(() => setMoved(true));
+    })();
   }, []);
   useEffect(() => {
-    if (moved && ready) Animated.timing(cover, { toValue: 0, duration: motion.base, delay: motion.quick, useNativeDriver: native }).start(() => setGone(true));
+    if (moved && ready) Animated.timing(cover, { toValue: 0, duration: motion.base, delay: motion.quick, useNativeDriver: native }).start(() => {
+      setGone(true);
+      setLaunched();
+    });
   }, [moved, ready]);
 
   if (gone) return null;
-  const go = (from: number, to: number) => move.interpolate({ inputRange: [0, 1], outputRange: [from, to] });
+  // From the far left to its place in the "p", turning as far as the ground it covers.
+  const far = Math.min(width, STAGE) / 2 - WIDTH / 2 + DISC.x * k - R - EDGE;
+  const go = (from: number) => roll.interpolate({ inputRange: [0, 1], outputRange: [from, 0] });
+  const seen = roll.interpolate({ inputRange: [0, 0.12], outputRange: [0, 1], extrapolate: 'clamp' });
   return (
     <Animated.View pointerEvents={moved && ready ? 'none' : 'auto'} testID="launch" style={[s.cover, { opacity: cover }]}>
-      <Animated.View style={{ opacity: words }}><Logo width={WIDTH} /></Animated.View>
-      <Animated.View
-        style={[s.mark, {
-          opacity: reduce ? words.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) : words.interpolate({ inputRange: [0, 0.8, 1], outputRange: [1, 1, 0] }),
-          transform: [{ translateX: go(0, HOME.x) }, { translateY: go(0, HOME.y) }, { scale: go(1, HOME.scale) }],
-        }]}
-      >
-        <Mark size={MARK} />
-      </Animated.View>
+      {plan === 'fade' && <Animated.View style={{ opacity: eat }}><Logo width={WIDTH} /></Animated.View>}
+      {plan === 'roll' && (
+        <View style={s.stage}>
+          <View style={{ width: WIDTH, height: HEIGHT }}>
+            {(['r', 'e', 'stem'] as const).map((part) => (
+              <Animated.View key={part} style={[s.part, { opacity: seen, transform: [{ translateX: go(-far - (part === 'stem' ? 0 : LAG[part])) }] }]}><Part part={part} width={WIDTH} /></Animated.View>
+            ))}
+            <Animated.View style={[s.part, { opacity: eat }]}><Part part="eat" width={WIDTH} /></Animated.View>
+            <Animated.View style={{
+              position: 'absolute', left: DISC.x * k - R, top: DISC.y * k - R,
+              transform: [
+                { translateX: go(-far) },
+                { translateY: drop.interpolate({ inputRange: [0, 1], outputRange: [-height / 2 - R * 2, 0] }) },
+                { rotate: roll.interpolate({ inputRange: [0, 1], outputRange: [`${-far / R}rad`, '0rad'] }) },
+              ],
+            }}>
+              <Mark size={R * 2} />
+            </Animated.View>
+          </View>
+        </View>
+      )}
     </Animated.View>
   );
 }
 
 const s = StyleSheet.create({
   cover: { ...StyleSheet.absoluteFill, zIndex: 50, alignItems: 'center', justifyContent: 'center', backgroundColor: color.background },
-  mark: { position: 'absolute' },
+  stage: { flex: 1, width: '100%', maxWidth: STAGE, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  part: { position: 'absolute', left: 0, top: 0 },
 });

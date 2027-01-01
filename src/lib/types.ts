@@ -54,10 +54,18 @@ export type NewClip = {
   cover: Uint8Array;
   focus: string;
   duration_s: number;
+  /** Text shown over this clip, and how far down it sits, from 0 to 1. */
+  overlay?: string;
+  overlay_y?: number;
+  /** Seconds a photo stays on screen. Empty is the usual second and a half. */
+  hold_s?: number | null;
   /** The day filming started, on the phone's own calendar. */
   local_date: Day;
   recorded_at: string;
 };
+
+/** What can be changed about a clip after filming it. */
+export type ClipLook = Required<Pick<NewClip, 'overlay' | 'overlay_y' | 'hold_s'>>;
 
 export type Clip = Omit<NewClip, 'media' | 'cover'> & {
   media_path: string;
@@ -123,6 +131,8 @@ export type Comment = {
 
 export type Chat = {
   id: string;
+  /** Between two friends. It goes by the other person's name. */
+  direct?: boolean;
   name: string;
   created_by: string | null;
   members: Profile[];
@@ -235,11 +245,14 @@ export type Api = {
   hasDaily(): Promise<boolean>;
   /** Whether it has comment likes, online status and invites yet. */
   hasSocial(): Promise<boolean>;
+  /** Whether it has direct messages and text on clips yet. */
+  hasDirect(): Promise<boolean>;
   /** Your own clips from the last 30 days. */
   clips(): Promise<Clip[]>;
   /** Safe to call again for a clip that may already be there. */
   saveClip(c: NewClip): Promise<void>;
   setFocus(clipId: string, focus: string): Promise<void>;
+  setLook(clipId: string, look: ClipLook): Promise<void>;
   deleteClip(c: Clip): Promise<void>;
   clipUrl(c: Clip): Promise<string>;
   dailyOn(day: Day): Promise<Post | null>;
@@ -266,6 +279,8 @@ export type Api = {
   hereNow(): Promise<void>;
 
   chats(): Promise<Chat[]>;
+  /** The chat with one friend, made if there is none yet. */
+  openDirect(personId: string): Promise<string>;
   createChat(name: string, people: string[]): Promise<string>;
   addToChat(chatId: string, people: string[]): Promise<void>;
   removeFromChat(chatId: string, userId: string): Promise<void>;

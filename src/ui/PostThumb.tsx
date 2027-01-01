@@ -15,7 +15,7 @@ export function PostThumb({ post, onPress }: { post: Post; onPress(): void }) {
         <Shade style={s.shade} />
         {post.visibility === 'private' && <View style={s.lock}><Icon name="lock" size={15} tint={color.onMedia} /></View>}
         <View style={s.info}>
-          {post.kind === 'timelapse' && <T kind="small" style={{ marginLeft: space.xs }} tint={color.onMedia}>{length(post.duration_s)}</T>}
+          {post.kind === 'timelapse' && post.duration_s > 0 && <T kind="small" style={{ marginLeft: space.xs }} tint={color.onMedia}>{length(post.duration_s)}</T>}
           <FocusPill small focus={post.workout} />
         </View>
       </View>

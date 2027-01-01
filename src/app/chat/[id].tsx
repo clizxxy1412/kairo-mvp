@@ -1,3 +1,4 @@
+import * as Clipboard from 'expo-clipboard';
 import { useQuery } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
@@ -5,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { FlatList, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
-import { refresh, useChats, useFeed } from '@/lib/data';
+import { refresh, useChats, useFeed, useRelations } from '@/lib/data';
 import { ago } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Message } from '@/lib/types';
@@ -16,6 +17,7 @@ import { goBack, openPerson } from '@/ui/nav';
 import { PeoplePicker } from '@/ui/PeoplePicker';
 import { attempt, ReportReasons } from '@/ui/PostMenu';
 import { PostThumb } from '@/ui/PostThumb';
+import { SwipeBack } from '@/ui/SwipeBack';
 import { color, radius, space } from '@/ui/theme';
 
 const PAGE = 50;
@@ -27,6 +29,9 @@ export default function ChatScreen() {
   const focused = useIsFocused();
   const chats = useChats();
   const chat = chats.data?.find((c) => c.id === id);
+  const other = chat?.direct ? chat.members.find((m) => m.id !== me.id) : undefined;
+  const relations = useRelations().data;
+  const closed = !!other && !!relations && relations[other.id] !== 'friends';
   const [limit, setLimit] = useState(PAGE);
   const messages = useQuery({
     queryKey: ['messages', id, limit],
@@ -67,17 +72,20 @@ export default function ChatScreen() {
 
   if (!chat)
     return (
-      <>
+      <SwipeBack style={{ backgroundColor: color.background }}>
         <Header title="" left={back} />
         {chats.isPending || chats.isFetching ? <Loading /> : chats.error ? <Failed error={chats.error} retry={chats.refetch} /> : <Empty title="Not available" body="You are not in this chat any more." />}
-      </>
+      </SwipeBack>
     );
 
   return (
+    <SwipeBack style={{ backgroundColor: color.background }}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, paddingBottom: bottom + space.s }}>
-      <Header title={chat.name} left={back} right={<IconButton name="crew" label="People in this chat" onPress={() => setSheet('people')} />} />
+      <Header title={chat.name} left={back} right={other
+        ? <Pressable accessibilityRole="link" accessibilityLabel={`${other.name}'s profile`} onPress={() => openPerson(other.id)} hitSlop={space.s} style={{ paddingHorizontal: space.s }}><Avatar id={other.id} person={other} size={32} /></Pressable>
+        : <IconButton name="crew" label="People in this chat" onPress={() => setSheet('people')} />} />
       {messages.isPending ? <Loading /> : messages.error && !messages.data ? <Failed error={messages.error} retry={messages.refetch} /> : !messages.data!.length ? (
-        <Empty title="Say something" body="Everyone in this chat will see it." />
+        <Empty title="Say something" body={other ? `Just you and ${other.name}.` : 'Everyone in this chat will see it.'} />
       ) : (
         <FlatList
           inverted
@@ -92,10 +100,12 @@ export default function ChatScreen() {
           onEndReached={() => messages.data!.length === limit && setLimit(limit + PAGE)}
         />
       )}
+      {closed ? <T kind="small" style={{ padding: space.l, textAlign: 'center' }}>You can write to {other!.name} again once you are friends.</T> : (
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.xs }}>
         <IconButton name="plus" label="Share a workout" style={{ marginTop: space.s, marginRight: -space.m }} onPress={() => setSheet('share')} />
         <View style={{ flex: 1 }}><Composer label="Message" value={body} onChange={setBody} onSend={() => send(body.trim())} maxLength={1000} /></View>
       </View>
+      )}
 
       <Sheet open={sheet === 'share'} onClose={() => setSheet(null)} title="Share a workout">
         <SharePicker onPick={(postId) => send(body.trim(), postId)} />
@@ -144,6 +154,9 @@ export default function ChatScreen() {
         </View>
       </Sheet>
       <Sheet open={!!chosen} onClose={closeMessage} title={reporting ? 'Report this message' : undefined}>
+        {!!chosen?.body && !reporting && (
+          <Row icon="copy" title="Copy text" onPress={() => attempt(() => Clipboard.setStringAsync(chosen.body), 'Copied.', closeMessage)} />
+        )}
         {chosen && !reporting && (chosen.user_id === me.id ? (
           <Row icon="trash" danger title="Delete message" onPress={() => attempt(() => api.deleteMessage(chosen.id), 'Message deleted.', () => {
             closeMessage();
@@ -153,6 +166,7 @@ export default function ChatScreen() {
         {chosen && reporting && <ReportReasons target={{ message_id: chosen.id }} onDone={closeMessage} />}
       </Sheet>
     </KeyboardAvoidingView>
+    </SwipeBack>
   );
 }
 

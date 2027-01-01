@@ -298,7 +298,7 @@ function Saved({ clip, onAgain }: { clip: Waiting; onAgain(): void }) {
     const text = focus.trim();
     if (text === saved.current) return;
     saved.current = text;
-    if (!(await editWaiting(clip.id, text))) await api.setFocus(clip.id, text);
+    if (!(await editWaiting(clip.id, { focus: text }))) await api.setFocus(clip.id, text);
     refresh('clips');
   };
   const leave = async (go: () => void) => {

@@ -79,7 +79,7 @@ export function supabaseApi(url: string, key: string): Api {
   }
   const inviteOnly = async () => (await early(db.rpc('app_status'), { invite_required: false })).invite_required;
   const checkInvite = (invite: string) => early<InviteCheck>(db.rpc('check_invite', { invite }), { state: 'ok', from: null });
-  const CLIP = 'id, kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, state, place';
+  const CLIP = async () => `id, kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, state, place${(await has(6)) ? ', overlay, overlay_y, hold_s' : ''}`;
   /** Uploads a file that may already be there from an earlier try. */
   async function upOnce(path: string, bytes: Uint8Array, type: string) {
     const r = await media.upload(path, file(bytes, type), { contentType: type, cacheControl: '31536000' });
@@ -204,26 +204,31 @@ export function supabaseApi(url: string, key: string): Api {
     },
     hasDaily: () => has(4),
     hasSocial: () => has(5),
+    hasDirect: () => has(6),
     async clips() {
       const since = new Date(Date.now() - 31 * 86400e3).toISOString();
-      const rows = (ok(await db.from('clips').select(CLIP).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as Omit<Clip, 'coverUrl'>[];
+      const rows = (ok(await db.from('clips').select(await CLIP()).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as unknown as Omit<Clip, 'coverUrl'>[];
       // Only days that can still be opened need pictures.
       const recent = new Date(Date.now() - 3 * 86400e3).toISOString();
       const open = new Set(rows.filter((c) => c.state === 'new' || c.recorded_at > recent).map((c) => c.local_date));
       await sign(rows.flatMap((c) => (open.has(c.local_date) ? c.cover_path : [])));
       return rows.map((c) => ({ ...c, coverUrl: links.get(c.cover_path)?.url ?? '' }));
     },
-    async saveClip({ id, kind, media: bytes, cover, focus, duration_s, local_date, recorded_at }) {
+    async saveClip({ id, kind, media: bytes, cover, focus, duration_s, local_date, recorded_at, overlay, overlay_y, hold_s }) {
       if (!(await has(4))) throw new Error('Clips can be uploaded once the server is updated.');
       const cover_path = `${my()}/${id}.jpg`;
       const media_path = kind === 'photo' ? cover_path : `${my()}/${id}.ktl`;
       if (kind !== 'photo') await upOnce(media_path, bytes, 'application/octet-stream');
       await upOnce(cover_path, kind === 'photo' ? bytes : cover, 'image/jpeg');
-      const r = await db.from('clips').insert({ id, user_id: my(), kind, media_path, cover_path, focus, duration_s, local_date, recorded_at });
+      const look = (await has(6)) ? { overlay: overlay ?? '', overlay_y: overlay_y ?? 0.5, hold_s: hold_s ?? null } : {};
+      const r = await db.from('clips').insert({ id, user_id: my(), kind, media_path, cover_path, focus, duration_s, local_date, recorded_at, ...look });
       if (r.error?.code !== '23505') ok(r);
     },
     async setFocus(id, focus) {
       ok(await db.from('clips').update({ focus }).eq('id', id));
+    },
+    async setLook(id, look) {
+      ok(await db.from('clips').update(look).eq('id', id));
     },
     async deleteClip(c) {
       ok(await db.from('clips').delete().eq('id', c.id));
@@ -324,7 +329,11 @@ export function supabaseApi(url: string, key: string): Api {
     },
 
     async chats() {
-      return (await updated()) ? ((ok(await db.rpc('my_chats')) ?? []) as Chat[]) : [];
+      const chats = (await updated()) ? ((ok(await db.rpc('my_chats')) ?? []) as Chat[]) : [];
+      return chats.map((c) => (c.direct ? { ...c, name: c.members.find((m) => m.id !== uid)?.name ?? c.name } : c));
+    },
+    async openDirect(person) {
+      return ok(await db.rpc('open_direct', { person }));
     },
     async createChat(chat_name, people) {
       return ok(await db.rpc('create_chat', { chat_name, people }));

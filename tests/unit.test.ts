@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { clipsOn, combine, DAILY_FRAMES, focusOf, openDays, type Part } from '../src/lib/daily.ts';
 import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/dates.ts';
-import { Lapse, pack, unpack } from '../src/lib/pack.ts';
-import { longestOf, rank, streakOf, weekOf } from '../src/lib/stats.ts';
+import { FPS, held, Lapse, MAX_HOLD, pack, unpack } from '../src/lib/pack.ts';
+import { longestOf, numberToTurn, rank, streakOf, weekOf } from '../src/lib/stats.ts';
 import { threads } from '../src/lib/threads.ts';
 import type { Comment } from '../src/lib/types.ts';
 import { color } from '../src/ui/theme.ts';
@@ -146,4 +146,26 @@ test('an invite is found in a link, a whole message or a bare code', () => {
   assert.equal(codeIn('Join my crew on Repeat. https://example.com/add/a1b2c3d4e5?x=1 see you there'), 'a1b2c3d4e5');
   assert.equal(codeIn(' Iron-Temple '), 'irontemple');
   assert.equal(codeIn('  '), '');
+});
+
+test('text on a clip and the length of a photo survive being put together, saved and opened', () => {
+  const photo: Part = { kind: 'photo', frames: [{ t: 0, jpeg: new Uint8Array([7]) }], duration_s: 0, overlay: ' Leg day ', overlay_y: 0.2, hold_s: 10 };
+  const film: Part = { kind: 'timelapse', frames: [0, 1, 2].map((t) => ({ t, jpeg: new Uint8Array([t]) })), duration_s: 3 };
+  const made = combine([film, photo, film]);
+  const back = unpack(pack(made).buffer as ArrayBuffer);
+  assert.equal(back.length, 3 + 10 * FPS + 3);
+  assert.deepEqual(back.map((f) => f.say?.text), held(made).map((f) => f.say?.text));
+  assert.equal(back.filter((f) => f.say?.text === 'Leg day' && f.say.y === 0.2).length, 10 * FPS);
+  // Nobody can make a picture stay for longer than 30 seconds.
+  assert.equal(unpack(pack([{ t: 0, jpeg: new Uint8Array([1]), hold: 1e9 }]).buffer as ArrayBuffer).length, MAX_HOLD);
+});
+
+test('the streak number turns over on the first visit of a day and whenever it grows', () => {
+  const now = { day: '2027-01-02', value: 5 };
+  assert.equal(numberToTurn(null, now), 4);
+  assert.equal(numberToTurn({ day: '2027-01-01', value: 4 }, now), 4);
+  assert.equal(numberToTurn({ day: '2027-01-01', value: 5 }, now), 4);
+  assert.equal(numberToTurn({ day: '2027-01-02', value: 5 }, now), null);
+  assert.equal(numberToTurn({ day: '2027-01-02', value: 4 }, now), 4);
+  assert.equal(numberToTurn({ day: '2027-01-01', value: 9 }, { day: '2027-01-02', value: 0 }), null);
 });

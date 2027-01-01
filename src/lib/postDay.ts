@@ -9,18 +9,20 @@ import type { Clip, Music, Post } from './types';
 /** Just under what the server accepts for one file. */
 const MAX_BYTES = 14_000_000;
 
-export async function buildDay(clips: Clip[], budget = DAILY_FRAMES): Promise<Frame[]> {
-  const parts = await Promise.all(clips.map(async (c) => ({ kind: c.kind, duration_s: c.duration_s, frames: await clipFrames(c) })));
-  return combine(parts, budget);
-}
+/** Everything a day's video is made of, by clip id. Text and lengths can change without loading these again. */
+export const loadDay = async (clips: Clip[]): Promise<Record<string, Frame[]>> =>
+  Object.fromEntries(await Promise.all(clips.map(async (c) => [c.id, await clipFrames(c)] as const)));
+export const joinDay = (clips: Clip[], loaded: Record<string, Frame[]>, budget = DAILY_FRAMES): Frame[] =>
+  combine(clips.map((c) => ({ ...c, frames: loaded[c.id] ?? [] })), budget);
 
 /** Posts a day, or replaces its video. False when another phone or run already did. */
 export async function postDay(day: Day, use: Clip[], skip: Clip[], o: { caption: string; visibility: Post['visibility']; music: Music | null; before: Post | null }) {
   let budget = DAILY_FRAMES;
-  let frames = await buildDay(use, budget);
+  const loaded = await loadDay(use);
+  let frames = joinDay(use, loaded, budget);
   let media = pack(frames);
   while (media.length > MAX_BYTES && budget > 30) {
-    frames = await buildDay(use, (budget = Math.round(budget / 1.5)));
+    frames = joinDay(use, loaded, (budget = Math.round(budget / 1.5)));
     media = pack(frames);
   }
   const posted = await api.postDaily({

@@ -72,7 +72,7 @@ export function demoApi(): Api {
     { id: 'm1', chat_id: 'g1', user_id: 'deon_w', body: 'who is in for legs saturday', shared: false, post_id: null, created_at: hoursAgo(4), author: people[1] },
     { id: 'm2', chat_id: 'g1', user_id: 'marcus_lifts', body: 'already did mine', shared: true, post_id: 'p1', created_at: hoursAgo(2.9), author: people[0] },
   ];
-  let chats: Pick<Chat, 'id' | 'name' | 'created_by'>[] = [{ id: 'g1', name: 'Morning crew', created_by: 'marcus_lifts' }];
+  let chats: Pick<Chat, 'id' | 'name' | 'created_by' | 'direct'>[] = [{ id: 'g1', name: 'Morning crew', created_by: 'marcus_lifts' }];
   const inChat: Record<string, string[]> = { g1: ['marcus_lifts', 'deon_w', 'tyler_r', ME] };
   const readAt: Record<string, string> = {};
   const admin: AdminHome = {
@@ -157,6 +157,7 @@ export function demoApi(): Api {
     },
     hasDaily: async () => true,
     hasSocial: async () => true,
+    hasDirect: async () => true,
     clips: async () => clips.map(({ url: _, ...c }) => c),
     async saveClip({ media, cover, ...c }) {
       if (clips.some((x) => x.id === c.id)) return;
@@ -166,6 +167,9 @@ export function demoApi(): Api {
     },
     async setFocus(id, focus) {
       clips = clips.map((c) => (c.id === id ? { ...c, focus } : c));
+    },
+    async setLook(id, look) {
+      clips = clips.map((c) => (c.id === id ? { ...c, ...look } : c));
     },
     async deleteClip(gone) {
       clips = clips.filter((c) => c.id !== gone.id);
@@ -244,6 +248,14 @@ export function demoApi(): Api {
           };
         })
         .sort((a, b) => (b.last?.created_at ?? '9').localeCompare(a.last?.created_at ?? '9')),
+    async openDirect(who) {
+      const old = chats.find((c) => c.direct && inChat[c.id].includes(who));
+      if (old) return old.id;
+      const id = uuid();
+      chats.push({ id, name: profile(who).name, created_by: ME, direct: true });
+      inChat[id] = [ME, who];
+      return id;
+    },
     async createChat(name, who) {
       const id = uuid();
       chats.push({ id, name, created_by: ME });

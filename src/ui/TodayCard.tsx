@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { clipsOn, openDays } from '@/lib/daily';
@@ -8,6 +8,8 @@ import { addDays, DAY_NAMES, type Day, today, weekday } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import type { Clip } from '@/lib/types';
 import { Button, Icon, T } from './kit';
+import { Flame } from './Flame';
+import { StreakNumber } from './StreakNumber';
 import { StreakSheet } from './StreakSheet';
 import { card, color, radius, space } from './theme';
 
@@ -16,7 +18,9 @@ export const nameOfDay = (day: Day) => (day === today() ? 'Today' : day === addD
 
 /** Your day so far, your streak, and the way to start filming. */
 export function TodayCard() {
-  const member = useMember(useMe().id);
+  const me = useMe();
+  const focused = useIsFocused();
+  const member = useMember(me.id);
   const streak = useStreak();
   const all = useClips().data ?? [];
   const [open, setOpen] = useState(false);
@@ -25,7 +29,9 @@ export function TodayCard() {
   const posted = clips.some((c) => c.state === 'posted');
   const waiting = all.filter((c) => c.waiting).length;
   const current = streak?.current ?? (member ? summary(member).streak : 0);
-  const line = streak?.repair && streak.repairs_left ? 'Repair your streak' : current ? `${current} day streak` : streak?.longest ? `Longest streak ${streak.longest}` : 'Start a streak';
+  const broken = !!streak?.repair && streak.repairs_left > 0;
+  const counting = !broken && current > 0;
+  const line = broken ? 'Repair your streak' : current ? `${current} day streak` : streak?.longest ? `Longest streak ${streak.longest}` : 'Start a streak';
 
   return (
     <View style={{ marginHorizontal: space.l, gap: space.s }}>
@@ -33,9 +39,10 @@ export function TodayCard() {
         <View style={s.line}>
           <View style={{ flex: 1 }}>
             <T kind="heading" accessibilityRole="header">Today</T>
-            <Pressable accessibilityRole="button" accessibilityLabel={`${line}. About your streak`} disabled={!streak} hitSlop={space.m} onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-              <Icon name={streak?.repair && streak.repairs_left ? 'repair' : 'flame'} size={16} />
-              <T kind="small">{line}</T>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${line}. About your streak`} disabled={!streak} hitSlop={space.s} onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 36 }}>
+              {broken ? <Icon name="repair" size={20} /> : <Flame on={focused} lit={current > 0} />}
+              {counting && <StreakNumber value={current} owner={me.id} on={focused} />}
+              <T kind="small">{counting ? 'day streak' : line}</T>
             </Pressable>
           </View>
           <Button small title="Record" icon="camera" onPress={() => router.push('/record')} />

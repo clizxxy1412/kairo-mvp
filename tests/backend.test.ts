@@ -47,7 +47,7 @@ before(async () => {
 
 test('signed-out visitors get nothing', async () => {
   for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages', 'comment_likes', 'presence']) refused(await anon.from(t).select('*'));
-  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release']) refused(await anon.rpc(f));
+  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct']) refused(await anon.rpc(f));
 });
 
 test('usernames are unique and well formed', async () => {
@@ -608,4 +608,83 @@ test('deleting an account removes the person and everything they made', async ()
   assert.equal((await cat.db.from('profiles').select('id').eq('id', id)).data!.length, 0);
   assert.equal((await crew(cat)).length, 1);
   refused(await createClient(url, key).auth.signInWithPassword({ email: `ann.${tag}@example.com`, password: 'correct-horse' }));
+});
+
+test('direct messages: one chat for two friends, which nobody else can get into', async () => {
+  const [eve, fay, gus] = await Promise.all(['dmeve', 'dmfay', 'dmgus'].map((n) => join(n)));
+  const friends = async (a: User, b: User) => {
+    assert.ifError((await a.db.rpc('add_friend', { target: b.id })).error);
+    assert.ifError((await b.db.rpc('add_friend', { target: a.id })).error);
+  };
+  const open = (a: User, b: User) => a.db.rpc('open_direct', { person: b.id });
+  const chats = async (u: User) => (await u.db.rpc('my_chats')).data as any[];
+  const say = (u: User, chat: string, body: string) => u.db.from('messages').insert({ chat_id: chat, user_id: u.id, body });
+
+  refused(await open(eve, fay));
+  refused(await open(eve, eve));
+  await friends(eve, fay);
+  await friends(eve, gus);
+  // Both open it at the same moment, and there is still only one.
+  const made = await Promise.all([open(eve, fay), open(fay, eve), open(eve, fay)]);
+  made.forEach((r) => assert.ifError(r.error));
+  const chat = made[0].data as string;
+  assert.equal(new Set(made.map((r) => r.data)).size, 1);
+  assert.ifError((await say(eve, chat, 'hi')).error);
+  const [theirs] = await chats(fay);
+  assert.deepEqual([theirs.direct, theirs.unread, theirs.last.body, theirs.members.length], [true, 1, 'hi', 2]);
+
+  refused(await eve.db.rpc('add_to_chat', { chat, people: [gus.id] }));
+  refused(await gus.db.from('chat_members').insert({ chat_id: chat, user_id: gus.id }));
+  refused(await say(gus, chat, 'let me in'));
+  assert.equal((await gus.db.from('messages').select('*').eq('chat_id', chat)).data!.length, 0);
+  // Neither can leave or throw the other out.
+  for (const who of [eve, fay]) await eve.db.from('chat_members').delete().match({ chat_id: chat, user_id: who.id });
+  assert.equal((await chats(eve))[0].members.length, 2);
+
+  // No longer friends: both can read it, neither can write.
+  assert.ifError((await fay.db.from('friendships').delete().match({ user_a: [eve.id, fay.id].sort()[0], user_b: [eve.id, fay.id].sort()[1] })).error);
+  refused(await say(eve, chat, 'hello?'));
+  refused(await open(eve, fay));
+  assert.equal((await eve.db.from('messages').select('*').eq('chat_id', chat)).data!.length, 1);
+  await friends(eve, fay);
+  assert.ifError((await say(fay, chat, 'back')).error);
+
+  // Blocking puts it out of sight for both.
+  assert.ifError((await fay.db.from('blocks').insert({ blocker: fay.id, blocked: eve.id })).error);
+  assert.equal((await chats(eve)).length + (await chats(fay)).length, 0);
+  refused(await say(eve, chat, 'hello?'));
+
+  // Deleting an account takes the chat with it.
+  const other = (await open(eve, gus)).data as string;
+  assert.ifError((await say(eve, other, 'bye')).error);
+  assert.ifError((await eve.db.rpc('delete_account')).error);
+  assert.equal(sql(`select count(*) from public.chats where id in ('${chat}', '${other}')`), '0');
+  assert.equal((await chats(gus)).length, 0);
+});
+
+test('text and length on a clip: only its owner can set them, within limits', async () => {
+  const clip = async (u: User, extra = {}) => {
+    const id = crypto.randomUUID();
+    const media_path = `${u.id}/${id}.ktl`;
+    const cover_path = `${u.id}/${id}.jpg`;
+    for (const p of [media_path, cover_path]) assert.ifError((await u.db.storage.from('media').upload(p, new Uint8Array([1]))).error);
+    return { id, error: (await u.db.from('clips').insert({ id, user_id: u.id, kind: 'photo', media_path, cover_path, duration_s: 0, local_date: day, recorded_at: new Date().toISOString(), ...extra })).error };
+  };
+  const read = async (id: string) => (await bob.db.from('clips').select('overlay, overlay_y, hold_s').eq('id', id).single()).data!;
+  const mine = await clip(bob, { overlay: 'Leg day', overlay_y: 0.2, hold_s: 10 });
+  assert.ifError(mine.error);
+  assert.deepEqual(await read(mine.id), { overlay: 'Leg day', overlay_y: 0.2, hold_s: 10 });
+  const set = (u: User, look: object) => u.db.from('clips').update(look).eq('id', mine.id);
+  assert.ifError((await set(bob, { overlay: 'Done', hold_s: null })).error);
+  await set(cat, { overlay: 'Mine now' });
+  assert.equal((await read(mine.id)).overlay, 'Done');
+  for (const bad of [{ hold_s: 31 }, { hold_s: 0 }, { overlay: 'x'.repeat(81) }, { overlay_y: 2 }]) refused(await set(bob, bad));
+  const word = 'badwordfortest';
+  sql(`insert into private.blocked_words values ('${word}') on conflict do nothing`);
+  refused(await set(bob, { overlay: word }));
+  // While uploading, the clip is kept and only the text is dropped.
+  const other = await clip(bob, { overlay: word });
+  assert.ifError(other.error);
+  assert.equal((await read(other.id)).overlay, '');
+  sql(`delete from private.blocked_words where pattern = '${word}'`);
 });

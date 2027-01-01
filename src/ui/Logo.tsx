@@ -19,6 +19,28 @@ export const Logo = ({ width }: { width: number }) => (
   </Svg>
 );
 
+// The same tracing cut into the pieces the opening moves one by one.
+const cut = REP.split(/(?=M)/);
+const PARTS = {
+  r: cut.filter((d) => d.startsWith('M0.6')).join(''),
+  e: cut.filter((d) => d.startsWith('M187.3') || d.startsWith('M221.9')).join(''),
+  stem: cut[0],
+  eat: EAT,
+};
+/** The plate covers the rest of the "p", so only its stem is drawn. */
+const STEM_ENDS = 330;
+
+/** One piece of the logo, in its place in a picture as large as the whole logo. */
+export const Part = ({ part, width }: { part: keyof typeof PARTS; width: number }) => {
+  const wide = part === 'stem' ? STEM_ENDS : LOGO.width;
+  const k = width / LOGO.width;
+  return (
+    <Svg width={wide * k} height={LOGO.height * k} viewBox={`0 0 ${wide} ${LOGO.height}`}>
+      <Path fill={part === 'eat' ? color.logoGold : color.textPrimary} fillRule="evenodd" d={PARTS[part]} />
+    </Svg>
+  );
+};
+
 /**
  * The plate and fork from inside the logo's "p", on its own. scripts/icon.html
  * holds the same drawing for the app icon.

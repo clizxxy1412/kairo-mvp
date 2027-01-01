@@ -1,6 +1,6 @@
 import { router, Tabs } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { useChats, useNotices } from '@/lib/data';
@@ -9,7 +9,7 @@ import { send } from '@/lib/outbox';
 import { closeDays } from '@/lib/postDay';
 import type { IconName } from '@/ui/icons';
 import { InviterSheet } from '@/ui/InviterSheet';
-import { Icon, Pop, T, Tag, toast } from '@/ui/kit';
+import { Icon, MAX_WIDTH, Pop, T, Tag, toast } from '@/ui/kit';
 import { useReduceMotion } from '@/ui/motion';
 import { color, font, motion, radius, space } from '@/ui/theme';
 
@@ -64,9 +64,18 @@ export default function TabsLayout() {
     };
   }, []);
 
+  // Tabs slide in from the side they are on, together with the gold line.
+  const reduce = useReduceMotion();
+  const wide = Math.min(useWindowDimensions().width, MAX_WIDTH);
   return (
     <>
-    <Tabs screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: color.background } }} tabBar={({ state }) => <Bar current={state.routes[state.index].name} />}>
+    <Tabs screenOptions={{
+      headerShown: false, lazy: false, sceneStyle: { backgroundColor: color.background },
+      ...(!reduce && {
+        transitionSpec: { animation: 'timing', config: { duration: motion.slow, easing: Easing.out(Easing.cubic) } },
+        sceneStyleInterpolator: ({ current }) => ({ sceneStyle: { transform: [{ translateX: current.progress.interpolate({ inputRange: [-1, 0, 1], outputRange: [-wide, 0, wide] }) }] } }),
+      }),
+    }} tabBar={({ state }) => <Bar current={state.routes[state.index].name} />}>
       {TABS.map((t) => <Tabs.Screen key={t.name} name={t.name} options={{ title: t.label }} />)}
     </Tabs>
     <InviterSheet />

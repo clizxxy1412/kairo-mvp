@@ -21,8 +21,9 @@ export const useChats = () => useQuery({ queryKey: ['chats'], queryFn: api.chats
 export const usePostsToday = () => useQuery({ queryKey: ['posts', 'today', today()], queryFn: () => api.postsOn(today()) });
 export const usePostsBy = (id: string, on = true) => useQuery({ queryKey: ['posts', 'by', id], queryFn: () => api.postsBy(id), enabled: on });
 
-export const useFeed = () =>
+export const useFeed = (on = true) =>
   useInfiniteQuery({
+    enabled: on,
     queryKey: ['posts', 'feed'],
     queryFn: ({ pageParam }) => api.feed(pageParam),
     initialPageParam: undefined as string | undefined,
@@ -45,6 +46,7 @@ export const useClip = (post: Post, near: boolean) =>
 
 export const useHasDaily = () => useQuery({ queryKey: ['hasDaily'], queryFn: api.hasDaily, staleTime: 300_000 }).data ?? false;
 export const useHasSocial = () => useQuery({ queryKey: ['hasSocial'], queryFn: api.hasSocial, staleTime: 300_000 }).data ?? false;
+export const useHasDirect = () => useQuery({ queryKey: ['hasDirect'], queryFn: api.hasDirect, staleTime: 300_000 }).data ?? false;
 export const useAccess = () => useQuery({ queryKey: ['access'], queryFn: api.access }).data;
 /** Whether a friend has the app open. Never true for anyone who is not a friend, or for yourself. */
 export const useOnline = (id: string | undefined) => !!useMember(id)?.online && id !== api.userId();
@@ -63,7 +65,7 @@ const merge = (saved: Clip[], waits: Waiting[]): Clip[] => [
     .filter((w) => w.user_id === api.userId() && !saved.some((c) => c.id === w.id))
     .map((w): Clip => ({
       id: w.id, kind: w.kind, focus: w.focus, duration_s: w.duration_s, local_date: w.local_date, recorded_at: w.recorded_at,
-      media_path: '', cover_path: '', state: 'new', place: null, coverUrl: coverOf(w), waiting: true,
+      media_path: '', cover_path: '', overlay: w.overlay, overlay_y: w.overlay_y, hold_s: w.hold_s, state: 'new', place: null, coverUrl: coverOf(w), waiting: true,
     })),
 ];
 /** Your clips: the ones on the server and the ones still on this phone. */

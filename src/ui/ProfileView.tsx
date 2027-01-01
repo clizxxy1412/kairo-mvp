@@ -49,7 +49,7 @@ export function ProfileView({ person, actions }: { person: Profile; actions: Rea
       {!member ? null : posts.isPending ? <Loading /> : posts.error && !posts.data ? <Failed error={posts.error} retry={posts.refetch} /> : (
         <View style={s.grid}>
           {posts.data!.map((p) => (
-            <PostThumb key={p.id} post={p} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id } })} />
+            <PostThumb key={p.id} post={p} onPress={() => router.push({ pathname: '/post/[id]', params: { id: p.id, from: person.id } })} />
           ))}
           {!posts.data!.length && <T style={{ padding: space.l }}>{mine ? 'What you film shows up here.' : 'Nothing to show yet.'}</T>}
         </View>

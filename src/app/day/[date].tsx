@@ -4,12 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { api } from '@/lib/api';
 import { clipsOn } from '@/lib/daily';
-import { refresh, useClips, useHasDaily } from '@/lib/data';
+import { refresh, useClips, useHasDaily, useHasDirect } from '@/lib/data';
 import { length, today } from '@/lib/dates';
 import { titleOfTrack } from '@/lib/music';
-import { drop, send } from '@/lib/outbox';
-import { buildDay, postDay } from '@/lib/postDay';
-import type { Clip, Music, Post } from '@/lib/types';
+import { drop, editWaiting, send } from '@/lib/outbox';
+import { held } from '@/lib/pack';
+import { joinDay, loadDay, postDay } from '@/lib/postDay';
+import type { Clip, ClipLook, Music, Post } from '@/lib/types';
+import { ClipLookEditor } from '@/ui/ClipLookEditor';
 import { Flipbook } from '@/ui/Flipbook';
 import { Button, Empty, Failed, Field, Header, Icon, IconButton, Loading, OnMedia, Row, T, toast } from '@/ui/kit';
 import { MusicSheet } from '@/ui/MusicSheet';
@@ -18,6 +20,7 @@ import { attempt } from '@/ui/PostMenu';
 import { Timer } from '@/ui/PostView';
 import { ClipThumb, nameOfDay } from '@/ui/TodayCard';
 import { color, radius, space } from '@/ui/theme';
+import { SHAPE } from '@/ui/useFit';
 import { setMuted, useMusic, useMuted } from '@/ui/useMusic';
 
 /** One day's clips, put together. Preview it, change it, and post it as one video. */
@@ -49,6 +52,9 @@ export default function DayScreen() {
 function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: Post | null }) {
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
   const [out, setOut] = useState(() => new Set(clips.filter((c) => c.state === 'left_out').map((c) => c.id)));
+  // Text and lengths chosen here show at once, and are saved a moment later.
+  const [looks, setLooks] = useState<Record<string, ClipLook>>({});
+  const unsaved = useRef(new Set<string>());
   const [picked, setPicked] = useState<string | null>(null);
   const [caption, setCaption] = useState(before?.caption ?? '');
   const [visibility, setVisibility] = useState<Post['visibility']>(before?.visibility ?? 'friends');
@@ -61,17 +67,21 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
   // Clips that arrive while this is open go to the end.
   const list = useMemo(() => {
     const known = order.flatMap((id) => clips.find((c) => c.id === id) ?? []);
-    return [...known, ...clips.filter((c) => !order.includes(c.id))];
-  }, [order, clips]);
+    return [...known, ...clips.filter((c) => !order.includes(c.id))].map((c) => ({ ...c, ...looks[c.id] }));
+  }, [order, clips, looks]);
   const use = list.filter((c) => !out.has(c.id));
-  const key = use.map((c) => c.id).join();
-  const video = useQuery({ queryKey: ['day', date, key], queryFn: () => buildDay(use), enabled: !!use.length, staleTime: Infinity, gcTime: 0, placeholderData: (old) => old });
+  const key = use.map((c) => c.id).sort().join();
+  const video = useQuery({ queryKey: ['day', date, key], queryFn: () => loadDay(use), enabled: !!use.length, staleTime: Infinity, gcTime: 0, placeholderData: (old) => old });
+  const canLook = useHasDirect();
   useMusic(music, !muted && !choosing && !!video.data);
 
   const clip = list.find((c) => c.id === picked);
+  // While a clip is open, only that one plays, so a change to it shows at once.
+  const playing = clip && video.data?.[clip.id] ? [clip] : use;
+  const frames = useMemo(() => video.data && held(joinDay(playing, video.data)), [video.data, list, out, picked]);
   const at = clip ? list.indexOf(clip) : -1;
   const waiting = use.filter((c) => c.waiting).length;
-  const seconds = use.reduce((n, c) => n + c.duration_s, 0);
+  const seconds = playing.reduce((n, c) => n + c.duration_s, 0);
   useEffect(() => {
     if (waiting) send();
   }, []);
@@ -94,9 +104,26 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
       setPicked(null);
       refresh('clips', 'crew', 'streak');
     });
+  const saveLooks = async () => {
+    for (const id of [...unsaved.current]) {
+      unsaved.current.delete(id);
+      try {
+        if (!(await editWaiting(id, looks[id]))) await api.setLook(id, looks[id]);
+      } catch (e) {
+        unsaved.current.add(id);
+        throw e;
+      }
+      refresh('clips');
+    }
+  };
+  const look = (id: string, next: ClipLook) => {
+    unsaved.current.add(id);
+    setLooks((old) => ({ ...old, [id]: next }));
+  };
   const post = async () => {
     setBusy(true);
     try {
+      await saveLooks();
       if (waiting) {
         await send();
         refresh('clips');
@@ -114,21 +141,23 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
   };
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.l, paddingTop: 0, paddingBottom: space.xxl, gap: space.l }}>
-      <View style={s.stage}>
-        {!use.length ? <OnMedia><View style={s.middle}><T kind="strong">Every clip is left out</T></View></OnMedia>
+    <ScrollView keyboardShouldPersistTaps="handled" stickyHeaderIndices={clip ? [0] : []} contentContainerStyle={{ padding: space.l, paddingTop: 0, paddingBottom: space.xxl, gap: space.l }}>
+      <View style={{ backgroundColor: color.background, paddingBottom: clip ? space.s : 0 }}>
+      <View style={[s.stage, clip && { height: 300 }]}>
+        {!playing.length ? <OnMedia><View style={s.middle}><T kind="strong">Every clip is left out</T></View></OnMedia>
           : video.error ? <OnMedia><View style={s.middle}><T style={{ textAlign: 'center' }}>{video.error.message}</T><Button small kind="quiet" title="Try again" onPress={() => video.refetch()} /></View></OnMedia>
-          : !video.data ? <View style={s.middle}><ActivityIndicator color={color.onMedia} /></View> : (
+          : !frames ? <View style={s.middle}><ActivityIndicator color={color.onMedia} /></View> : (
             <OnMedia>
-              <Flipbook frames={video.data} playing={!choosing && !busy} onFrame={(i) => timer.current?.show(i)} fit="contain" />
-              <View style={s.time}><Timer ref={timer} frames={video.data} total={seconds} /></View>
+              <View style={s.video}><Flipbook key={playing.length === 1 ? playing[0].id : 'all'} frames={frames} playing={!choosing && !busy} onFrame={(i) => timer.current?.show(i)} fit="contain" /></View>
+              {seconds > 0 && <View style={s.time}><Timer ref={timer} frames={frames} total={seconds} /></View>}
               {music && <IconButton name={muted ? 'mute' : 'sound'} label={muted ? 'Turn sound on' : 'Turn sound off'} onPress={() => setMuted(!muted)} style={s.sound} />}
             </OnMedia>
           )}
       </View>
+      </View>
 
       <View style={{ gap: space.s }}>
-        <T kind="small">{list.length === 1 ? '1 clip' : `${list.length} clips. Tap one to move it or leave it out.`}</T>
+        <T kind="small">{list.length === 1 ? canLook ? '1 clip. Tap it to change it.' : '1 clip' : `${list.length} clips. Tap one to change it, move it or leave it out.`}</T>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.s }}>
           {list.map((c, i) => (
             <ClipThumb key={c.id} clip={c} picked={c.id === picked} faded={out.has(c.id)} onPress={() => setPicked(c.id === picked ? null : c.id)}
@@ -144,6 +173,7 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
               <Button small kind="quiet" style={{ flex: 1 }} title={out.has(clip.id) ? 'Put back' : 'Leave out'} onPress={() => toggle(clip.id)} />
               {clip.state !== 'posted' && <IconButton name="trash" label="Delete clip" onPress={() => remove(clip)} />}
             </View>
+            {canLook && <ClipLookEditor key={clip.id} clip={clip} onChange={(next) => look(clip.id, next)} onDone={() => saveLooks().catch(toast)} />}
           </View>
         )}
       </View>
@@ -177,6 +207,7 @@ function Editor({ date, clips, before }: { date: string; clips: Clip[]; before: 
 
 const s = StyleSheet.create({
   stage: { height: 420, borderRadius: radius.card, overflow: 'hidden', backgroundColor: color.media },
+  video: { height: '100%', aspectRatio: SHAPE, alignSelf: 'center' },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.m, padding: space.xl },
   time: { position: 'absolute', left: space.l, bottom: space.m, pointerEvents: 'none' },
   sound: { position: 'absolute', right: space.s, bottom: space.s },

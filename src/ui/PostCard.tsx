@@ -13,14 +13,19 @@ import { openPerson } from './nav';
 import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostSheets';
 import { useCanShare } from './ShareSheet';
 import { card, color, radius, space } from './theme';
+import { SHAPE } from './useFit';
+import { setFeedSound, useFeedSound, useMusic } from './useMusic';
 
-/** A post in the home feed. The whole frame shows, however tall it is; a blurred copy fills the sides. */
+/** A post in the home feed. The card has the same shape as the video, so all of it shows and nothing is left empty at the sides. */
 export function PostCard({ post, active, near }: { post: Post; active: boolean; near: boolean }) {
   const still = useReduceMotion();
   const clip = useClip(post, near && !still);
   const canShare = useCanShare(post);
   const [sheet, setSheet] = useState<PostSheet>(null);
   const playing = active && !still && !sheet;
+  // Videos in the feed start silent. Turning one on turns on the rest as you scroll.
+  const sound = useFeedSound();
+  useMusic(post.music, playing && sound && !!clip.data);
   const cover = { uri: post.coverUrl };
 
   return (
@@ -36,21 +41,26 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
         <IconButton name="more" label="More" onPress={() => setSheet('menu')} size={24} />
       </View>
 
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${titleOf(post)} by ${post.name}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id } })} style={s.media}>
-        <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={24} />
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: color.scrim }]} />
-        <Image source={cover} style={StyleSheet.absoluteFill} contentFit="contain" />
-        {clip.data && <Flipbook frames={clip.data} playing={playing} fit="contain" />}
+      <View>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${titleOf(post)} by ${post.name}`} onPress={() => router.push({ pathname: '/post/[id]', params: { id: post.id, from: 'feed' } })} style={s.media}>
+        <Image source={cover} style={StyleSheet.absoluteFill} contentFit="cover" />
+        {clip.data && <Flipbook frames={clip.data} playing={playing} />}
         <Shade style={s.shade} />
         <OnMedia>
           {post.kind === 'timelapse' && !playing && <View style={s.middle}><View style={s.play}><Icon name="play" size={24} filled /></View></View>}
           <View style={s.info}>
             {!!post.workout && <T kind="strong" numberOfLines={1}>{post.workout}</T>}
-            {post.kind === 'timelapse' && <T kind="title">{length(post.duration_s)}</T>}
+            {post.kind === 'timelapse' && post.duration_s > 0 && <T kind="title">{length(post.duration_s)}</T>}
             {post.music && <MusicLine music={post.music} />}
           </View>
         </OnMedia>
       </Pressable>
+      {post.music && (
+        <OnMedia>
+          <IconButton name={sound ? 'sound' : 'mute'} label={sound ? 'Turn sound off' : 'Turn sound on'} onPress={() => setFeedSound(!sound)} size={20} style={s.sound} />
+        </OnMedia>
+      )}
+      </View>
 
       {!!post.caption && <T numberOfLines={3} style={{ paddingHorizontal: space.l, paddingTop: space.m }}>{post.caption}</T>}
       <View style={s.actions}>
@@ -68,11 +78,12 @@ const s = StyleSheet.create({
   card: { marginHorizontal: space.l, paddingTop: space.s },
   head: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.m, paddingRight: space.xs, paddingBottom: space.s },
   who: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m },
-  media: { marginHorizontal: space.s, aspectRatio: 4 / 5, borderRadius: radius.button, overflow: 'hidden', backgroundColor: color.media },
+  media: { marginHorizontal: space.s, aspectRatio: SHAPE, borderRadius: radius.button, overflow: 'hidden', backgroundColor: color.media },
+  sound: { position: 'absolute', right: space.l, bottom: space.s, borderRadius: radius.round, backgroundColor: color.onMediaFill },
   shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 120 },
   middle: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
   play: { width: 56, height: 56, borderRadius: radius.round, backgroundColor: color.onMediaFill, alignItems: 'center', justifyContent: 'center' },
-  info: { position: 'absolute', left: space.l, right: space.l, bottom: space.m },
+  info: { position: 'absolute', left: space.l, right: 64, bottom: space.m },
   actions: { flexDirection: 'row', alignItems: 'center', paddingVertical: space.xs },
   line: { width: 1, height: 20, backgroundColor: color.border },
 });

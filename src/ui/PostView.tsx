@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useClip } from '@/lib/data';
 import { ago, clock, length } from '@/lib/dates';
 import type { Frame } from '@/lib/pack';
@@ -12,11 +13,14 @@ import { openPerson } from './nav';
 import { Action, giveProp, PostSheets, titleOf, type PostSheet } from './PostSheets';
 import { useCanShare } from './ShareSheet';
 import { color, space } from './theme';
+import { useFit } from './useFit';
 import { MusicLine } from './MusicLine';
 import { setMuted, useMusic, useMuted } from './useMusic';
 
 export function PostView({ post, height, active, near }: { post: Post; height: number; active: boolean; near: boolean }) {
   const canShare = useCanShare(post);
+  const fit = useFit(height);
+  const { bottom } = useSafeAreaInsets();
   const clip = useClip(post, near);
   const [paused, setPaused] = useState(false);
   const [sheet, setSheet] = useState<PostSheet>(null);
@@ -56,8 +60,9 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
     <OnMedia>
     <View style={{ height, backgroundColor: color.media, overflow: 'hidden' }}>
       <Pressable accessibilityLabel={`${titleOf(post)} by ${post.name}`} style={StyleSheet.absoluteFill} onPress={tap}>
-        <Image source={{ uri: post.coverUrl }} style={StyleSheet.absoluteFill} contentFit="contain" />
-        {clip.data && <Flipbook frames={clip.data} playing={active && !paused && !sheet} onFrame={(i) => timer.current?.show(i)} fit="contain" />}
+        {fit === 'contain' && <Image source={{ uri: post.coverUrl }} style={[StyleSheet.absoluteFill, { opacity: 0.5 }]} contentFit="cover" blurRadius={24} />}
+        <Image source={{ uri: post.coverUrl }} style={StyleSheet.absoluteFill} contentFit={fit} />
+        {clip.data && <Flipbook frames={clip.data} playing={active && !paused && !sheet} onFrame={(i) => timer.current?.show(i)} fit={fit} />}
       </Pressable>
       <Shade style={s.shade} />
       <View pointerEvents="none" style={s.center}>
@@ -67,8 +72,8 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
         </Animated.View>
       </View>
 
-      <View pointerEvents="box-none" style={s.info}>
-        {post.kind === 'timelapse' && <Timer ref={timer} frames={clip.data} total={post.duration_s} />}
+      <View pointerEvents="box-none" style={[s.info, { bottom: bottom + space.l }]}>
+        {post.kind === 'timelapse' && post.duration_s > 0 && <Timer ref={timer} frames={clip.data} total={post.duration_s} />}
         <FocusPill focus={post.workout}>{post.visibility === 'private' && <Icon name="lock" size={16} />}</FocusPill>
         <Pressable accessibilityRole="link" onPress={() => openPerson(post.user_id)}>
           <T kind="strong">{post.name} <T kind="small" dim>{ago(post.created_at)}</T></T>
@@ -78,7 +83,7 @@ export function PostView({ post, height, active, near }: { post: Post; height: n
         {post.music && <MusicLine music={post.music} />}
       </View>
 
-      <View style={s.rail}>
+      <View style={[s.rail, { bottom: bottom + space.l }]}>
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={{ marginBottom: space.xs }}>
           <Avatar id={post.user_id} person={post} size={48} ring={color.onMedia} />
         </Pressable>
@@ -113,6 +118,6 @@ export function Timer({ ref, frames, total }: { ref: Ref<{ show(i: number): void
 const s = StyleSheet.create({
   shade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 320 },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-  info: { position: 'absolute', left: 16, right: 84, bottom: 18, gap: space.xs },
-  rail: { position: 'absolute', right: 8, bottom: 18, width: 60, alignItems: 'center', gap: space.m },
+  info: { position: 'absolute', left: 16, right: 84, gap: space.xs },
+  rail: { position: 'absolute', right: 8, width: 60, alignItems: 'center', gap: space.m },
 });

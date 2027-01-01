@@ -90,8 +90,8 @@ function Chats() {
     <Pop accessibilityRole="link" onPress={() => router.push('/chats')} style={[card, s.line, { padding: space.m }]}>
       <Icon name="chat" />
       <View style={{ flex: 1 }}>
-        <T kind="strong">Crew chat</T>
-        <T kind="small" numberOfLines={1}>{unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : chats.length ? names(chats.map((c) => c.name)) : 'Start a group chat with your friends'}</T>
+        <T kind="strong">Messages</T>
+        <T kind="small" numberOfLines={1}>{unread ? `${unread} new ${unread === 1 ? 'message' : 'messages'}` : chats.length ? names(chats.map((c) => c.name)) : 'Message a friend or start a group'}</T>
       </View>
       {unread > 0 && <Tag title="New" />}
       <Icon name="next" size={20} tint={color.textSecondary} />
