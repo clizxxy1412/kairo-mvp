@@ -2,7 +2,9 @@ import { router, useIsFocused } from 'expo-router';
 import { useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useCrew, useFeed } from '@/lib/data';
+import { withAds } from '@/lib/ads';
+import { useAds, useCrew, useFeed } from '@/lib/data';
+import { AdCard } from '@/ui/AdCard';
 import { invite } from '@/ui/invite';
 import { Button, Empty, Failed, IconButton, Loading } from '@/ui/kit';
 import { Logo } from '@/ui/Logo';
@@ -17,16 +19,16 @@ export default function Home() {
   const feed = useFeed();
   const crew = useCrew();
   const [current, setCurrent] = useState<string>();
-  const posts = feed.data?.pages.flat() ?? [];
-  const at = posts.findIndex((p) => p.id === current);
+  const items = withAds(feed.data?.pages.flat() ?? [], useAds());
+  const at = items.findIndex((x) => x.key === current);
   const alone = (crew.data?.length ?? 0) < 2;
   const onView = useRef(({ viewableItems }: { viewableItems: { key: string }[] }) => setCurrent(viewableItems[0]?.key)).current;
 
   return (
     <FlatList
-      data={posts}
-      keyExtractor={(p) => p.id}
-      renderItem={({ item, index }) => <PostCard post={item} active={focused && item.id === current} near={at >= 0 ? Math.abs(index - at) <= 1 : index === 0} />}
+      data={items}
+      keyExtractor={(x) => x.key}
+      renderItem={({ item, index }) => item.ad ? <AdCard ad={item.ad} active={focused && item.key === current} /> : <PostCard post={item.post} active={focused && item.key === current} near={at >= 0 ? Math.abs(index - at) <= 1 : index === 0} />}
       contentContainerStyle={{ flexGrow: 1, paddingTop: top + space.s, paddingBottom: space.xl, gap: space.l }}
       showsVerticalScrollIndicator={false}
       ListHeaderComponent={

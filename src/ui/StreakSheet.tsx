@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { api } from '@/lib/api';
-import { queries, refresh, useStreak } from '@/lib/data';
+import { queries, refresh, usePremium, useStreak } from '@/lib/data';
 import { DAY_NAMES, weekday } from '@/lib/dates';
 import { Button, Icon, Sheet, T } from './kit';
 import { attempt } from './PostMenu';
+import { openPremium } from './premium';
 import { color, radius, space } from './theme';
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 export function StreakSheet({ open, onClose }: { open: boolean; onClose(): void }) {
   const streak = useStreak();
+  const premium = usePremium();
   const [busy, setBusy] = useState(false);
   if (!streak) return null;
   const { current, longest, repair, repairs_left } = streak;
@@ -22,6 +24,9 @@ export function StreakSheet({ open, onClose }: { open: boolean; onClose(): void 
     }, 'Streak repaired.');
     setBusy(false);
   };
+  const more = premium?.on && !premium.active;
+  const left = premium?.active ? `You have ${repairs_left} ${repairs_left === 1 ? 'repair' : 'repairs'} left this month, for days you miss.` : 'You have one free repair this month, for a day you miss.';
+  const none = premium?.active ? 'You have used this month\'s repairs. You get new ones next month.' : 'You have used this month\'s free repair. You get a new one next month.';
   return (
     <Sheet open={open} onClose={onClose} title="Your streak">
       <View style={{ padding: space.l, gap: space.l }}>
@@ -38,13 +43,21 @@ export function StreakSheet({ open, onClose }: { open: boolean; onClose(): void 
             </View>
             {repairs_left > 0 ? (
               <>
-                <T>Use this month's free repair to fill it and be at {days(repair.days)}.</T>
+                <T>Use {premium?.active ? 'a' : 'this month\'s free'} repair to fill it and be at {days(repair.days)}.</T>
                 <Button title="Repair streak" busy={busy} onPress={fix} />
               </>
-            ) : <T>You have used this month's free repair. You get a new one next month.</T>}
+            ) : (
+              <>
+                <T>{none}</T>
+                {more && <Button kind="quiet" icon="crown" title="More repairs with Premium" onPress={() => {
+                  onClose();
+                  openPremium('repair');
+                }} />}
+              </>
+            )}
           </View>
         )}
-        {!repair && <T kind="small">{repairs_left ? 'You have one free repair this month, for a day you miss.' : 'You have used this month\'s free repair. You get a new one next month.'}</T>}
+        {!repair && <T kind="small">{repairs_left ? left : none}</T>}
       </View>
     </Sheet>
   );

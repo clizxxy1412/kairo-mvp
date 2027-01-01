@@ -57,6 +57,9 @@ export const type = {
 
 export const motion = { quick: 150, base: 220, slow: 300 };
 
+/** The top of a Premium member's profile. Text on it is never the dim grey, which is too faint on these. */
+export const looks = { plain: undefined, sand: color.accentSoft, gold: color.accent, stone: color.border, ink: color.media };
+
 /** A raised surface. */
 export const card = {
   backgroundColor: color.surface, borderRadius: radius.card, borderWidth: 1, borderColor: color.border, boxShadow: '0 1px 3px #1717170A',

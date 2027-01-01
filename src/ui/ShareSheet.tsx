@@ -43,7 +43,7 @@ export function ShareSheet({ post, open, onClose }: { post: Post; open: boolean;
     onClose();
   };
 
-  if (open && saving && clip.data) return <ShareClip post={post} frames={clip.data} onClose={close} />;
+  if (open && saving && clip.data) return <ShareClip info={post} frames={clip.data} onClose={close} />;
   return (
     <Sheet open={open} onClose={close} title="Share">
       <ScrollView>

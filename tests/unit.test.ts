@@ -1,3 +1,7 @@
+import { AD_GAP, withAds } from '../src/lib/ads.ts';
+import { PRODUCTS, termsOf, type Plan } from '../src/lib/plans.ts';
+import { library } from '../src/lib/music.ts';
+import { PRODUCTS as SERVER_PRODUCTS } from '../supabase/functions/purchases/stores.ts';
 import { codeIn } from '../src/lib/invite';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +11,7 @@ import { addDays, clock, dayGroup, length, mondayOf, weekday } from '../src/lib/
 import { FPS, held, Lapse, MAX_HOLD, pack, unpack } from '../src/lib/pack.ts';
 import { longestOf, numberToTurn, rank, streakOf, weekOf } from '../src/lib/stats.ts';
 import { threads } from '../src/lib/threads.ts';
-import type { Comment } from '../src/lib/types.ts';
+import type { Comment, Post } from '../src/lib/types.ts';
 import { color } from '../src/ui/theme.ts';
 
 // 2026-12-21 is a Monday.
@@ -137,7 +141,7 @@ test('text colours are readable', () => {
 test('the old name is nowhere people can see it', () => {
   const seen = linesOf([...files('src'), 'app.config.ts']).filter((l) => /kairo/i.test(l.line) && !/^\s*(\/\/|\*)/.test(l.line));
   // Storage keys on people's phones, the build setting and the repository's address.
-  assert.deepEqual(seen.filter((l) => !/'kairo-draft'|'kairo\.invite'|KAIRO_BASE_URL|github\.com|kairo\)\$/.test(l.line)).map((l) => l.at), []);
+  assert.deepEqual(seen.filter((l) => !/'kairo-draft'|'app\.kairo\.gym'|'kairo\.invite'|KAIRO_BASE_URL|github\.com|kairo\)\$/.test(l.line)).map((l) => l.at), []);
   for (const f of ['public/index.html', 'public/manifest.json']) assert.doesNotMatch(fs.readFileSync(f, 'utf8').replace('"id": "kairo"', ''), /kairo/i);
 });
 
@@ -168,4 +172,31 @@ test('the streak number turns over on the first visit of a day and whenever it g
   assert.equal(numberToTurn({ day: '2027-01-02', value: 5 }, now), null);
   assert.equal(numberToTurn({ day: '2027-01-02', value: 4 }, now), 4);
   assert.equal(numberToTurn({ day: '2027-01-01', value: 9 }, { day: '2027-01-02', value: 0 }), null);
+});
+
+test('at most one ad after every eight posts, and none before that', () => {
+  const posts = Array.from({ length: 20 }, (_, i) => ({ id: `p${i}` }) as Post);
+  const ad = (id: string) => ({ id, sponsor: 's', title: 't', body: '', link: 'https://x.test' });
+  assert.equal(withAds(posts).length, 20);
+  assert.equal(withAds(posts.slice(0, AD_GAP - 1), [ad('a')]).length, AD_GAP - 1);
+  const feed = withAds(posts, [ad('a'), ad('b')]);
+  assert.deepEqual(feed.flatMap((x, i) => (x.ad ? [[i, x.ad.id]] : [])), [[8, 'a'], [17, 'b']]);
+  assert.equal(new Set(feed.map((x) => x.key)).size, feed.length);
+});
+
+test('the paywall says the price, the renewal and how to cancel', () => {
+  const plan: Plan = { id: 'premium_monthly', name: 'Monthly', each: 'month', price: '$4.99', trial: null };
+  const plain = termsOf(plan, 'App Store');
+  for (const words of ['$4.99 a month', 'renews by itself every month', 'Cancel any time in your App Store account']) assert.ok(plain.includes(words), words);
+  assert.ok(!/free/i.test(plain));
+  assert.ok(termsOf({ ...plan, trial: { unit: 'week', value: 1 } }, 'App Store').startsWith('Free for 1 week, then $4.99 a month'));
+});
+
+test('the app and the server agree on what Premium is', async () => {
+  assert.deepEqual([...PRODUCTS], SERVER_PRODUCTS);
+  const sql = fs.readFileSync('supabase/migrations/20270102010000_premium_stats_ads.sql', 'utf8');
+  const listed = [...sql.match(/insert into private\.premium_tracks \(id\) values (.*) on conflict/)![1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const tracks = await library.tracks();
+  assert.deepEqual(tracks.filter((t) => t.premium).map((t) => t.id).sort(), listed.sort());
+  for (const t of tracks) assert.ok(fs.existsSync(`public/music/${t.id}.mp3`), t.id);
 });

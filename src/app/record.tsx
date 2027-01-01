@@ -5,7 +5,7 @@ import { AppState, Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '@/lib/api';
 import { APP_NAME } from '@/lib/brand';
-import { refresh, useMember, useStreak } from '@/lib/data';
+import { refresh, useMember, usePremium, useStreak } from '@/lib/data';
 import { clock, dayOf, today } from '@/lib/dates';
 import { draft } from '@/lib/draft';
 import { editWaiting, keep, type Waiting } from '@/lib/outbox';
@@ -23,6 +23,8 @@ import { WeekDots } from '@/ui/WeekDots';
 import { color, radius, space } from '@/ui/theme';
 
 const FRAME = { width: 480, quality: 0.6 };
+/** Premium films in more detail. These files are about twice as big. */
+const SHARP = { width: 720, quality: 0.55 };
 const PHOTO = { width: 1080, quality: 0.8 };
 
 const ASK = "What's your focus?";
@@ -39,6 +41,8 @@ export default function Record() {
   const { top, bottom } = useSafeAreaInsets();
   const camera = useRef<CaptureHandle>(null);
   const lapse = useRef(new Lapse());
+  const frame = useRef(FRAME);
+  frame.current = usePremium()?.active ? SHARP : FRAME;
   // Seconds filmed before the current run, and when that run began.
   const run = useRef({ before: 0, since: 0, startedAt: '', busy: false });
 
@@ -91,7 +95,7 @@ export default function Record() {
       if (run.current.busy || !lapse.current.due(at)) return;
       run.current.busy = true;
       try {
-        const jpeg = await camera.current?.grab(FRAME);
+        const jpeg = await camera.current?.grab(frame.current);
         if (jpeg && stageRef.current === 'filming') {
           const frame = { t: at, jpeg };
           const dropped = lapse.current.add(frame);

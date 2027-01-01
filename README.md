@@ -66,10 +66,16 @@ This repository is public. The Supabase address and publishable key in it are me
 - **Moderation**: two reports from different people hide a post until an admin decides. Words that are always refused are in `private.blocked_words`. Pictures and video are not scanned.
 - **Online** means the app was open in the last two and a half minutes. Friends only get a yes or no, never a time.
 - **App store review**: `scripts/reviewer.mjs` makes an account with sample friends and posts.
+- **Premium** (`supabase/migrations/20270102010000_premium_stats_ads.sql`): hidden until an admin turns on Show Premium. The phone hands a receipt to the `purchases` function in `supabase/functions/`, which checks Apple's signature or asks Google, and only then calls `record_subscription`. Renewals, cancellations and refunds arrive there straight from the stores. Nothing in the app can grant Premium. An admin can gift it.
+- **Selling Premium** needs, once: the products `premium_monthly` and `premium_yearly` in App Store Connect and Google Play, each with a price and a free trial. Then in Supabase > Edge Functions > Secrets: `APPLE_APP_ID` (the app's number), `GOOGLE_SERVICE_ACCOUNT` (the key file's contents) and `GOOGLE_PUSH_KEY` (any long random text). Then the addresses the stores send news to: `…/functions/v1/purchases/apple` and `…/functions/v1/purchases/google?key=<GOOGLE_PUSH_KEY>`. Until then the function answers "Not set up".
+- **The Premium badge** only says someone pays. The verified tick is separate, given by hand in Settings > Admin.
+- **Usage counts** (`private.events`): one row per person, day and kind of event, from a fixed list of words. Never add anything a person typed or filmed.
+- **Ads**: off. One after every 8 posts (`src/lib/ads.ts`), never with Premium or in the first 7 days. Ads are rows in `private.ads`, whose kinds leave out diet pills and weight loss on purpose.
 - Files ending in `.web.ts(x)` are the browser version of the file next to them.
 
 ## Not done yet
 
 - The iPhone app builds but has not been run on a phone. The camera (`src/ui/Capture.tsx`) and playback (`src/ui/Flipbook.tsx`) need testing there first.
+- Buying Premium has been tested with made-up receipts only. It needs the store accounts above and a real phone.
 - Push notifications, password reset by email, and saving a clip as a video inside the native app.
 - For the App Store: a support page with a contact address, scanning of pictures and video, and an app icon review.

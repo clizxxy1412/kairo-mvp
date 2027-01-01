@@ -10,6 +10,7 @@ import { rank, type Placed } from '@/lib/stats';
 import type { Member } from '@/lib/types';
 import { Avatar, Button, Empty, Failed, Header, Icon, IconButton, Loading, Pop, T, Tag, toast } from '@/ui/kit';
 import { invite } from '@/ui/invite';
+import { Marks } from '@/ui/Marks';
 import { openPerson } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
 import { WeekDots } from '@/ui/WeekDots';
@@ -110,7 +111,7 @@ function Person({ row: { m, week, streak, place }, mine }: { row: Placed<Member>
         <T kind="title" accessibilityLabel={place ? `Place ${place}` : 'No place yet'} tint={place ? undefined : color.textSecondary} style={{ minWidth: 20, textAlign: 'center' }}>{place ?? '-'}</T>
         <Avatar id={m.profile.id} person={m.profile} size={46} ring={ringOf(m)} />
         <View style={{ flex: 1 }}>
-          <T kind="heading" numberOfLines={1}>{mine ? 'You' : m.profile.name}</T>
+          <View style={[s.line, { gap: space.s }]}><T kind="heading" numberOfLines={1} style={{ flexShrink: 1 }}>{mine ? 'You' : m.profile.name}</T><Marks id={m.profile.id} /></View>
           <T kind="small">{status(m)}</T>
         </View>
         {canNudge && (

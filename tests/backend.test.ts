@@ -47,7 +47,7 @@ before(async () => {
 
 test('signed-out visitors get nothing', async () => {
   for (const t of ['profiles', 'posts', 'post_cards', 'invites', 'reports', 'chats', 'chat_members', 'messages', 'comment_likes', 'presence']) refused(await anon.from(t).select('*'));
-  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct']) refused(await anon.rpc(f));
+  for (const f of ['crew', 'my_chats', 'schema_version', 'i_am_here', 'my_access', 'use_invite', 'admin_home', 'admin_release', 'open_direct', 'my_premium', 'marks', 'note', 'feed_ads', 'report_ad', 'record_subscription', 'admin_stats', 'admin_switch', 'admin_gift', 'admin_verify']) refused(await anon.rpc(f));
 });
 
 test('usernames are unique and well formed', async () => {
@@ -687,4 +687,140 @@ test('text and length on a clip: only its owner can set them, within limits', as
   assert.ifError(other.error);
   assert.equal((await read(other.id)).overlay, '');
   sql(`delete from private.blocked_words where pattern = '${word}'`);
+});
+
+const store = (u: User | null, id: string, status: string, ends: string, o: { trial?: boolean; told?: string; replaces?: string; from?: string } = {}) =>
+  sql(`select public.record_subscription(${u ? `'${u.id}'` : 'null'}, '${id}', '${o.from ?? 'apple'}', 'premium_monthly', '${status}', ${!!o.trial}, now() + interval '${ends}', now() + interval '${o.told ?? '0'}', false, ${o.replaces ? `'${o.replaces}'` : 'null'})`);
+const premium = async (u: User) => (await u.db.rpc('my_premium')).data as { on: boolean; active: boolean; status?: string; trial?: boolean };
+
+test('a subscription from trial to refund, believed only from the server', async () => {
+  const [eli, fay] = await Promise.all(['preli', 'prfay'].map((n) => join(n)));
+  const id = `apple:${tag}`;
+  assert.deepEqual(await premium(eli), { on: false, active: false });
+  // Nobody can give it to themselves.
+  refused(await eli.db.rpc('record_subscription', { who: eli.id, sub_id: 'x', from_store: 'apple', of_product: 'premium_monthly', new_status: 'active', is_trial: false, ends: '2099-01-01', told: '2027-01-01', is_sandbox: false }));
+  refused(await eli.db.rpc('admin_gift', { who: `preli_${tag}`, days: 30 }));
+
+  // News about a purchase nobody claimed yet waits for the app to hand it in.
+  assert.equal(store(null, id, 'active', '7 days', { trial: true }), 'unknown');
+  assert.equal(store(eli, id, 'paid', '7 days', { trial: true }), 'ok');
+  let p = await premium(eli);
+  assert.deepEqual([p.active, p.status, p.trial], [true, 'active', true]);
+  // The same receipt again changes nothing, and does not work on a second account.
+  assert.equal(sql(`select public.record_subscription(user_id, id, store, product, 'paid', trial, expires_at, now(), sandbox) from private.subscriptions where id = '${id}'`), 'ok');
+  assert.equal(store(fay, id, 'paid', '7 days', { trial: true }), 'other_account');
+  assert.equal((await premium(fay)).active, false);
+
+  assert.equal(store(null, id, 'active', '37 days', { told: '1 minute' }), 'ok');
+  assert.equal((await premium(eli)).trial, false);
+  // Cancelling keeps what was paid for, and restoring does not undo the cancelling.
+  const ends = sql(`select expires_at from private.subscriptions where id = '${id}'`);
+  const cancel = (status: string, told: string) => sql(`select public.record_subscription(null, '${id}', 'apple', 'premium_monthly', '${status}', false, '${ends}', now() + interval '${told}', false)`);
+  assert.equal(cancel('cancelled', '2 minutes'), 'ok');
+  assert.equal(cancel('paid', '3 minutes'), 'ok');
+  p = await premium(eli);
+  assert.deepEqual([p.active, p.status], [true, 'cancelled']);
+  // News that arrives late, or about an earlier period, is ignored.
+  assert.equal(store(null, id, 'active', '37 days', { told: '1 minute' }), 'old_news');
+  assert.equal(store(null, id, 'expired', '-1 day', { told: '4 minutes' }), 'old_news');
+  assert.equal(cancel('refunded', '5 minutes'), 'ok');
+  p = await premium(eli);
+  assert.deepEqual([p.active, p.status], [false, 'refunded']);
+  assert.equal(sql(`select string_agg(event, ',' order by at) from private.subscription_log where subscription = '${id}'`), 'trial,converted,cancelled,refunded');
+
+  // A payment that failed, and one that ran out.
+  assert.equal(store(fay, `g1${tag}`, 'grace', '3 days', { from: 'google' }), 'ok');
+  assert.equal((await premium(fay)).active, true);
+  assert.equal(store(null, `g1${tag}`, 'hold', '-1 minute', { from: 'google', told: '1 minute' }), 'ok');
+  assert.equal((await premium(fay)).active, false);
+  // Changing plan on Google gives a new id, which follows the old one.
+  assert.equal(store(null, `g2${tag}`, 'active', '300 days', { from: 'google', replaces: `g1${tag}`, told: '2 minutes' }), 'ok');
+  assert.equal((await premium(fay)).active, true);
+  sql(`update private.subscriptions set expires_at = now() - interval '2 hours' where id = 'g2${tag}'`);
+  assert.equal((await premium(fay)).active, false);
+});
+
+test('badge, look, verified mark, tracks and repairs follow Premium', async () => {
+  const [gil, hal, ian] = await Promise.all(['prgil', 'prhal', 'prian'].map((n) => join(n)));
+  const marks = async (u: User, person?: User) => (await u.db.rpc('marks', person ? { person: person.id } : {})).data as Record<string, { premium: boolean; verified: boolean; look: string }>;
+  const left = async (u: User) => (await u.db.rpc('my_streak')).data.repairs_left;
+  const filmed = await clip(gil, 1, day);
+  const withTrack = async (track: string) => daily(gil, [filmed.id], { sound: { track, start: 0, volume: 0.5 }, seen: (await cards(gil)).find((p) => p.daily)?.media_path ?? null });
+  await gil.db.rpc('add_friend', { target: hal.id });
+  await hal.db.rpc('add_friend', { target: gil.id });
+
+  // Someone may pick a look without Premium, but it shows for nobody.
+  assert.ifError((await gil.db.from('settings').upsert({ user_id: gil.id, look: 'gold' })).error);
+  refused(await gil.db.from('settings').update({ look: 'neon' }).eq('user_id', gil.id));
+  assert.deepEqual(await marks(hal), {});
+  refused(await withTrack('night-drive'));
+  assert.ifError((await withTrack('warm-up')).error);
+  assert.equal(await left(gil), 1);
+
+  assert.ifError((await dan.db.rpc('admin_gift', { who: `@prgil_${tag}`, days: 30 })).error);
+  assert.deepEqual((await marks(hal))[gil.id], { premium: true, verified: false, look: 'gold' });
+  // Someone who is not a friend sees it on the profile only, and never after a block.
+  assert.deepEqual(await marks(ian), {});
+  assert.ok((await marks(ian, gil))[gil.id].premium);
+  await gil.db.from('blocks').insert({ blocker: gil.id, blocked: ian.id });
+  assert.deepEqual(await marks(ian, gil), {});
+  await gil.db.from('settings').update({ show_badge: false }).eq('user_id', gil.id);
+  assert.equal((await marks(hal))[gil.id].premium, false);
+  assert.equal(await left(gil), 3);
+  assert.ifError((await withTrack('night-drive')).error);
+
+  // When it ends, what was made with it stays.
+  assert.ifError((await dan.db.rpc('admin_gift', { who: `prgil_${tag}`, days: 0 })).error);
+  assert.ifError((await withTrack('night-drive')).error);
+  refused(await withTrack('sled-push'));
+  assert.equal((await cards(gil))[0].music.track, 'night-drive');
+  assert.deepEqual(await marks(hal), {});
+
+  // Verified is the team's to give, and has nothing to do with paying.
+  refused(await gil.db.rpc('admin_verify', { who: `prgil_${tag}`, yes: true }));
+  assert.ifError((await dan.db.rpc('admin_verify', { who: `prgil_${tag}`, yes: true })).error);
+  assert.deepEqual((await marks(hal))[gil.id], { premium: false, verified: true, look: 'plain' });
+  refused(await dan.db.rpc('admin_verify', { who: `nobody_${tag}`, yes: true }));
+});
+
+test('counting takes only words from a fixed list, once a day', async () => {
+  const jan = await join('prjan');
+  for (let i = 0; i < 2; i++) assert.ifError((await jan.db.rpc('note', { what: 'open' })).error);
+  assert.ifError((await jan.db.rpc('note', { what: 'paywall', about: 'track' })).error);
+  refused(await jan.db.rpc('note', { what: 'my private caption' }));
+  refused(await jan.db.rpc('note', { what: 'paywall', about: 'my private caption' }));
+  assert.equal(sql(`select string_agg(event || ':' || detail, ',' order by event) from private.events where user_id = '${jan.id}'`), 'open:,paywall:track');
+
+  refused(await jan.db.rpc('admin_stats'));
+  const { data, error } = await dan.db.rpc('admin_stats');
+  assert.ifError(error);
+  assert.deepEqual([data.premium, data.ads], [false, false]);
+  assert.ok(data.active_week >= 1 && data.paywall >= 1 && data.trials >= 1 && data.converted >= 1);
+  // Nothing anyone wrote or filmed is in there, only numbers and verified usernames.
+  const { verified, retention, activation, invites, premium: _, ads: __, ...rest } = data;
+  assert.ok([...Object.values(rest), ...Object.values(activation), ...Object.values(invites), ...retention.flatMap(Object.values)].every((v) => v === null || typeof v === 'number'));
+  assert.ok(verified.every((v: string) => /^[a-z0-9_]+$/.test(v)));
+  await jan.db.rpc('delete_account');
+  assert.equal(sql(`select count(*) from private.events where user_id = '${jan.id}'`), '0');
+});
+
+test('ads: off by default, never in the first week or with Premium, and hidden once reported', async () => {
+  const [kim, lou] = await Promise.all(['prkim', 'prlou'].map((n) => join(n)));
+  const ads = async (u: User) => (await u.db.rpc('feed_ads')).data as { id: string }[];
+  const ad = sql("insert into private.ads (sponsor, title, link, kind, active) values ('Chalk Co', 'Chalk', 'https://example.com', 'gear', true) returning id");
+  try {
+    assert.throws(() => sql("insert into private.ads (sponsor, title, link, kind) values ('x', 'x', 'https://example.com', 'weight-loss')"));
+    sql(`update auth.users set created_at = now() - interval '8 days' where id in ('${kim.id}', '${lou.id}')`);
+    assert.deepEqual(await ads(kim), []);
+    refused(await kim.db.rpc('admin_switch', { what: 'ads', yes: true }));
+    assert.ifError((await dan.db.rpc('admin_switch', { what: 'ads', yes: true })).error);
+    assert.deepEqual((await ads(kim)).map((a) => a.id), [ad]);
+    assert.deepEqual(await ads(ann), []);
+    await dan.db.rpc('admin_gift', { who: `prlou_${tag}`, days: 5 });
+    assert.deepEqual(await ads(lou), []);
+    assert.ifError((await kim.db.rpc('report_ad', { ad })).error);
+    assert.deepEqual(await ads(kim), []);
+  } finally {
+    sql(`update private.config set value = 0 where key = 'ads'; delete from private.ads where id = '${ad}'`);
+  }
 });

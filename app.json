@@ -63,6 +63,7 @@
           "enableBackgroundPlayback": false
         }
       ],
+      "expo-iap",
       "expo-font",
       "expo-image",
       "expo-status-bar"

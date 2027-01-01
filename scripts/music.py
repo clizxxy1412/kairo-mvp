@@ -2,6 +2,7 @@
 computed here, so the team owns them and may use them in the app and in exports.
 Needs numpy and ffmpeg. Run: python3 scripts/music.py"""
 import subprocess
+import sys
 import numpy as np
 
 SR = 44100
@@ -158,5 +159,68 @@ def cool_down():  # slow pads, no drums
     t.save('cool-down', 0.45)
 
 
-for make in (first_light, warm_up, heavy_set, last_rep, cool_down):
-    make()
+def night_drive():  # steady pulse, minor
+    t = Track(100, 16)
+    chords = [[50, 57, 62, 65], [46, 53, 58, 62], [53, 57, 60, 65], [48, 55, 60, 64]]
+    for b in range(16):
+        c = chords[b % 4]
+        for s in range(0, 16, 2):
+            t.put(b * 16 + s, tone(c[0] - 12, 0.26, SAW, 0.005, 0.2, 360 + 20 * b), 0.36)
+        for n in c[1:]:
+            t.put(b * 16, tone(n, 2.3, SAW, 0.3, 1.8, 800, 0.005), 0.06)
+        for s, i in ((0, 3), (3, 2), (6, 1), (10, 2), (12, 3)):
+            t.put(b * 16 + s, tone(c[i] + 12, 0.5, SAW, 0.005, 0.22, 1900, 0.004), 0.09, pan=0.4 if s % 4 else -0.4)
+    t.drums(range(2, 16), (0, 8), (4, 12), range(0, 16, 2), gain=0.85)
+    t.save('night-drive', 0.35)
+
+
+def sled_push():  # double time, distorted bass
+    t = Track(150, 24)
+    bass = [31, 31, 34, 29]
+    for b in range(24):
+        n = bass[b // 2 % 4]
+        for s in (0, 3, 6, 8, 11, 14):
+            t.put(b * 16 + s, np.tanh(tone(n + (12 if s in (6, 14) else 0), 0.3, SAW, 0.004, 0.18, 520) * 3), 0.3)
+        if b >= 4:
+            for s, i in ((0, 0), (4, 3), (8, 7), (12, 10 if b % 2 else 5)):
+                t.put(b * 16 + s, tone(n + 36 + i, 0.3, SAW, 0.004, 0.13, 2000, 0.004), 0.1, pan=0.3 if s % 8 else -0.3)
+    t.drums(range(1, 24), (0, 3, 8, 11), (4, 12), range(0, 16), deep=1.4)
+    t.save('sled-push', 0.15)
+
+
+def golden_hour():  # warm chords, light swing
+    t = Track(88, 14)
+    chords = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]
+    for b in range(14):
+        c = chords[b % 4]
+        for s, g in ((0, 0.2), (6, 0.12), (11, 0.14)):
+            for i, n in enumerate(c):
+                t.put(b * 16 + s + i * 0.15, tone(n + 12, 1.4, KEYS, 0.008, 0.6, 2400), g, pan=(i - 1.5) / 4)
+        for s, d in ((0, 0), (7, 7), (10, 0), (14, 5)):
+            t.put(b * 16 + s, tone(c[0] - 12 + d, 0.6, ROUND, 0.01, 0.4, 500), 0.4)
+    t.drums(range(2, 14), (0, 7, 10), (4, 12), range(0, 16, 2), swing=0.4, gain=0.6)
+    t.save('golden-hour', 0.3)
+
+
+def final_set():  # starts bare and keeps adding
+    t = Track(132, 22)
+    chords = [[57, 60, 64, 69], [53, 57, 60, 65], [60, 64, 67, 72], [55, 59, 62, 67]]
+    for b in range(22):
+        c = chords[b // 2 % 4]
+        for s in range(0, 16, 2):
+            t.put(b * 16 + s, tone(c[0] - 24, 0.22, SAW, 0.004, 0.18, 300 + 30 * b), 0.36)
+        if b >= 4:
+            for s in range(0, 16, 1 if b >= 12 else 2):
+                t.put(b * 16 + s, tone(c[(s * 5) % 4] + 12, 0.2, SAW, 0.004, 0.09, 1000 + 130 * b, 0.003), 0.11, pan=0.4 * np.cos(s))
+        if b >= 12:
+            for n in c[1:]:
+                t.put(b * 16, tone(n + 12, 1.8, SAW, 0.1, 1.2, 1500, 0.006), 0.05)
+    t.drums(range(2, 12), (0, 8), (4, 12), range(2, 16, 4), gain=0.8)
+    t.drums(range(12, 22), (0, 4, 8, 12), (4, 12), range(0, 16, 2))
+    t.save('final-set', 0.25)
+
+
+# Names on the command line make only those. The last four come with Premium.
+for make in (first_light, warm_up, heavy_set, last_rep, cool_down, night_drive, sled_push, golden_hour, final_set):
+    if len(sys.argv) < 2 or make.__name__ in sys.argv[1:]:
+        make()

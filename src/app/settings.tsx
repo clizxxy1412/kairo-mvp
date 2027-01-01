@@ -3,12 +3,13 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { api } from '@/lib/api';
-import { queries, refresh, useAccess, useHasSocial, useSettings } from '@/lib/data';
+import { queries, refresh, useAccess, useHasPremium, useHasSocial, usePremium, useSettings } from '@/lib/data';
 import { today } from '@/lib/dates';
 import { useMe } from '@/lib/session';
 import { Button, Field, Header, IconButton, Row, Sheet, T } from '@/ui/kit';
 import { goBack } from '@/ui/nav';
 import { attempt } from '@/ui/PostMenu';
+import { openPremium } from '@/ui/premium';
 import { color, space } from '@/ui/theme';
 
 export default function Settings() {
@@ -16,6 +17,8 @@ export default function Settings() {
   const settings = useSettings();
   const hasSocial = useHasSocial();
   const access = useAccess();
+  const premium = usePremium();
+  const hasPremium = useHasPremium();
   const [sheet, setSheet] = useState<'password' | 'blocked' | 'delete' | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,6 +48,10 @@ export default function Settings() {
       <Header title="Settings" left={<IconButton name="back" label="Back" onPress={goBack} />} />
       <ScrollView>
         <Row icon="edit" title="Edit profile" onPress={() => router.push('/edit-profile')} />
+        {premium && (premium.on || premium.active) && (
+          <Row icon="crown" title={premium.active ? 'Your Premium' : 'Premium'} note={premium.active ? 'See it, change it or cancel it' : 'Sharper videos, every track and more'} onPress={() => (premium.active ? router.push('/premium') : openPremium('settings'))} />
+        )}
+        {hasPremium && <Row icon="film" title="Clip library" note="The clips you filmed, just as you filmed them" onPress={() => router.push('/library')} />}
         {settings && (
           <Row icon="calendar" title="Post finished days for me" note={settings.auto_post_from ? 'When a day is over, its video posts to your friends the next time you open the app' : 'Off. You review every video before it posts'}
             right={<Switch accessibilityLabel="Post finished days for me" value={!!settings.auto_post_from} onValueChange={auto} trackColor={{ false: color.border, true: color.accent }} thumbColor={color.surface} {...{ activeThumbColor: color.textPrimary }} />} />
@@ -77,6 +84,7 @@ export default function Settings() {
       <Sheet open={sheet === 'delete'} onClose={() => setSheet(null)} title="Delete your account?">
         <View style={{ padding: space.l, gap: space.m }}>
           <T>Your profile, videos, comments, messages and streak are erased for good. There is no way to get them back.</T>
+          {premium?.active && premium.store !== 'gift' && <T kind="strong">This does not stop your Premium payments. Cancel it in the store first.</T>}
           <Field label={`Type ${me.username} to confirm`} value={text} onChangeText={setText} autoCapitalize="none" autoCorrect={false} />
           <Button kind="danger" title="Delete account" busy={busy} disabled={text !== me.username} onPress={() => act(api.deleteAccount, 'Account deleted.')} />
         </View>

@@ -5,7 +5,7 @@ import { today } from './dates';
 import { waiting, type Waiting } from './outbox';
 import { unpack, type Frame } from './pack';
 import { longestOf, streakOf, weekOf } from './stats';
-import { PAGE, type Clip, type Member, type Post } from './types';
+import { LIBRARY_PAGE, PAGE, type Clip, type Mark, type Member, type Post } from './types';
 
 export const queries = new QueryClient({
   defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } },
@@ -47,6 +47,29 @@ export const useClip = (post: Post, near: boolean) =>
 export const useHasDaily = () => useQuery({ queryKey: ['hasDaily'], queryFn: api.hasDaily, staleTime: 300_000 }).data ?? false;
 export const useHasSocial = () => useQuery({ queryKey: ['hasSocial'], queryFn: api.hasSocial, staleTime: 300_000 }).data ?? false;
 export const useHasDirect = () => useQuery({ queryKey: ['hasDirect'], queryFn: api.hasDirect, staleTime: 300_000 }).data ?? false;
+export const useHasPremium = () => useQuery({ queryKey: ['hasPremium'], queryFn: api.hasPremium, staleTime: 300_000 }).data ?? false;
+export const usePremium = () => useQuery({ queryKey: ['premium'], queryFn: api.premium, refetchInterval: 300_000 }).data;
+/** Whether anything about Premium should show: it is for sale, or this person already has it. */
+export const usePremiumShown = () => {
+  const p = usePremium();
+  return !!p && (p.on || p.active);
+};
+const useMarks = (person?: string) =>
+  useQuery({ queryKey: ['marks', person ?? ''], queryFn: () => api.marks(person), staleTime: 60_000, enabled: person !== '' }).data;
+/** The marks next to someone's name. Say `open` on the page of a person who may not be a friend. */
+export const useMark = (id: string, open?: boolean): Mark | undefined => {
+  const friends = useMarks();
+  const person = useMarks(open ? id : '');
+  return person?.[id] ?? friends?.[id];
+};
+export const useAds = () => useQuery({ queryKey: ['ads'], queryFn: api.feedAds, staleTime: 600_000 }).data;
+export const useLibrary = () =>
+  useInfiniteQuery({
+    queryKey: ['clips', 'library'],
+    queryFn: ({ pageParam }) => api.library(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => (page.length === LIBRARY_PAGE ? page[page.length - 1].recorded_at : undefined),
+  });
 export const useAccess = () => useQuery({ queryKey: ['access'], queryFn: api.access }).data;
 /** Whether a friend has the app open. Never true for anyone who is not a friend, or for yourself. */
 export const useOnline = (id: string | undefined) => !!useMember(id)?.online && id !== api.userId();

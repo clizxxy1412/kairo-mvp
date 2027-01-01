@@ -15,6 +15,7 @@ const use = {
   trophy: 'trophy', leave: 'log-out', document: 'file-text', timelapse: 'timer', download: 'download',
   music: 'audio-lines', sound: 'volume-2', mute: 'volume-x', flame: 'flame', before: 'arrow-left', after: 'arrow-right', cloud: 'cloud-upload', repair: 'bandage',
   shield: 'shield-check', paste: 'clipboard-paste', copy: 'copy',
+  crown: 'crown', verified: 'badge-check', film: 'film', look: 'palette', gift: 'gift', chart: 'chart-column', ad: 'megaphone',
 };
 
 // Lucide mixes shapes; one path per icon keeps the app's Icon component simple.

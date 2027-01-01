@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { INVITE_PROBLEM } from './invite';
-import { PAGE, type Access, type AdminHome, type Api, type Chat, type Clip, type Comment, type InviteCheck, type Member, type Message, type Notice, type Post, type Profile, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
+import { LIBRARY_PAGE, PAGE, type Access, type Ad, type AdminHome, type AdminStats, type Api, type Chat, type Clip, type Comment, type InviteCheck, type Mark, type Member, type Message, type Notice, type Post, type Premium, type Profile, type PurchaseResult, type Relation, type Settings, type Streak, type UsernameStatus } from './types';
 import { uuid } from './uuid';
 
 const PROFILE = 'id, username, name, bio, avatar_path';
@@ -69,7 +69,7 @@ export function supabaseApi(url: string, key: string): Api {
   }
 
   const updated = () => has(1);
-  const SETTINGS = async () => `time_zone, auto_post_from, auto_audience${(await has(5)) ? ', show_online' : ''}`;
+  const SETTINGS = async () => `time_zone, auto_post_from, auto_audience${(await has(5)) ? ', show_online' : ''}${(await has(7)) ? ', show_badge, look' : ''}`;
   /** For calls people make before signing in, which the database may not have yet. */
   async function early<T>(call: PromiseLike<{ data: unknown; error: Failure | null }>, missing: T): Promise<T> {
     const r = await call;
@@ -205,6 +205,35 @@ export function supabaseApi(url: string, key: string): Api {
     hasDaily: () => has(4),
     hasSocial: () => has(5),
     hasDirect: () => has(6),
+    hasPremium: () => has(7),
+    async premium() {
+      return (await has(7)) ? (ok(await db.rpc('my_premium')) as Premium) : { on: false, active: false };
+    },
+    async savePurchase(store, token) {
+      const r = await db.functions.invoke('purchases', { body: { store, token } });
+      if (!r.error) return (r.data as { result: PurchaseResult }).result;
+      const said = await (r.error.context as Response | undefined)?.json?.().catch(() => null);
+      throw explain({ message: said?.error ?? r.error.message });
+    },
+    async marks(person) {
+      return (await has(7)) ? (ok(await db.rpc('marks', person ? { person } : {})) as Record<string, Mark>) : {};
+    },
+    note(what, about = '') {
+      if (uid) has(7).then(async (yes) => void (yes && (await db.rpc('note', { what, about })))).catch(() => {});
+    },
+    async feedAds() {
+      return (await has(7)) ? (ok(await db.rpc('feed_ads')) as Ad[]) : [];
+    },
+    async reportAd(ad) {
+      ok(await db.rpc('report_ad', { ad }));
+    },
+    async library(before) {
+      let q = db.from('clips').select(await CLIP()).eq('user_id', my()).order('recorded_at', { ascending: false }).limit(LIBRARY_PAGE);
+      if (before) q = q.lt('recorded_at', before);
+      const rows = (ok(await q) ?? []) as unknown as Omit<Clip, 'coverUrl'>[];
+      await sign(rows.map((c) => c.cover_path));
+      return rows.map((c) => ({ ...c, coverUrl: links.get(c.cover_path)?.url ?? '' }));
+    },
     async clips() {
       const since = new Date(Date.now() - 31 * 86400e3).toISOString();
       const rows = (ok(await db.from('clips').select(await CLIP()).gte('recorded_at', since).order('recorded_at').limit(1000)) ?? []) as unknown as Omit<Clip, 'coverUrl'>[];
@@ -469,6 +498,18 @@ export function supabaseApi(url: string, key: string): Api {
       },
       async release(how_many) {
         return ok(await db.rpc('admin_release', { how_many })) as number;
+      },
+      async stats() {
+        return ok(await db.rpc('admin_stats')) as AdminStats;
+      },
+      async turn(what, yes) {
+        ok(await db.rpc('admin_switch', { what, yes }));
+      },
+      async gift(who, days) {
+        ok(await db.rpc('admin_gift', { who, days }));
+      },
+      async verify(who, yes) {
+        ok(await db.rpc('admin_verify', { who, yes }));
       },
     },
   };

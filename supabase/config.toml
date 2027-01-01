@@ -1,1 +1,7 @@
 project_id = "yeozfjxkhkbtchfltpny"
+
+# Checks purchases with Apple and Google. They call it without a Repeat sign-in, so
+# the function checks who is asking by itself.
+[functions.purchases]
+verify_jwt = false
+import_map = "./functions/purchases/deno.json"

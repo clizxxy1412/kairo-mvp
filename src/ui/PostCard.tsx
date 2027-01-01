@@ -7,6 +7,7 @@ import { ago, length } from '@/lib/dates';
 import type { Post } from '@/lib/types';
 import { Flipbook } from './Flipbook';
 import { Avatar, Icon, IconButton, OnMedia, Shade, T } from './kit';
+import { Marks } from './Marks';
 import { MusicLine } from './MusicLine';
 import { useReduceMotion } from './motion';
 import { openPerson } from './nav';
@@ -34,7 +35,7 @@ export function PostCard({ post, active, near }: { post: Post; active: boolean; 
         <Pressable accessibilityRole="link" accessibilityLabel={`${post.name}'s profile`} onPress={() => openPerson(post.user_id)} style={s.who}>
           <Avatar id={post.user_id} person={post} size={44} />
           <View style={{ flex: 1 }}>
-            <T kind="strong" numberOfLines={1}>{post.name}</T>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}><T kind="strong" numberOfLines={1} style={{ flexShrink: 1 }}>{post.name}</T><Marks id={post.user_id} /></View>
             <T kind="small" dim>{ago(post.created_at)}</T>
           </View>
         </Pressable>
